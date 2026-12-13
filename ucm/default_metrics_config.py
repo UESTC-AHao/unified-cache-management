@@ -223,6 +223,15 @@ _STORE_COUNTER_METRICS = [
         "Number of Posix AIO task or submit timeouts",
     ),
     (
+        "posix_hotness_touched_blocks_total",
+        "Number of blocks touched (utime) by Posix hotness workers",
+    ),
+    (
+        "posix_hotness_deduped_blocks_total",
+        "Number of Posix hotness touches merged into a touch of the same block still "
+        "waiting",
+    ),
+    (
         "posix_io_timeout_total",
         "Number of Posix synchronous worker task timeouts",
     ),
@@ -712,6 +721,18 @@ _STORE_GAUGE_METRICS = [
     (
         "posix_gc_running",
         "Posix garbage collection state, where 1 is running and 0 is idle",
+        {"multiprocess_mode": 'livemostrecent'},
+    ),
+    (
+        "posix_hotness_backlog_blocks",
+        "Posix hotness touches not yet started by a worker, summed over all Posix "
+        "stores in the process",
+        {"multiprocess_mode": 'livemostrecent'},
+    ),
+    (
+        "posix_hotness_to_touch_blocks",
+        "Distinct blocks Posix hotness still has to touch, summed over all Posix "
+        "stores in the process",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (

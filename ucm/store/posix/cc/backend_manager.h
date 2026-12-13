@@ -56,6 +56,7 @@ public:
     size_t BackendCount() const { return storageBackends_.size(); }
     const std::vector<std::string>& Backends() const { return storageBackends_; }
     size_t IoTimeoutMs() const { return ioTimeoutMs_; }
+    bool Healthy(size_t index) const { return backendHealth_[index].Healthy(); }
     Status RunGcOp(std::function<Status()> op) const;
     void RecordResult(const BackendAttempt& attempt, const Status& status) const;
     bool ShouldRetry(const BackendAttempt& attempt, const Status& status) const;

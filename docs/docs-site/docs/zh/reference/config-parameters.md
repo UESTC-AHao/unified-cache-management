@@ -89,6 +89,7 @@ Cache2 优先选择 worker 可用的设备亲和 NUMA 节点。如果设备亲�
 | `posix_gc_concurrency` | 选填 | int | 默认 `16`，>0。`posix_capacity_gb` 未配置时不填写 | GC 线程池 worker 数。 |
 | `posix_gc_task_timeout_ms` | 选填 | int | 默认 `300000`，>0。`posix_capacity_gb` 未配置时不填写 | 单目录任务超时 watchdog。`0`=禁用。 |
 | `posix_gc_precise_mode` | 选填 | bool | 默认 `true`。`posix_capacity_gb` 未配置时不填写 | `true`: 精准模式（全局最冷）；`false`: 性能模式（每目录最冷）。 |
+| `posix_hotness_dedup_mode` | 选填 | string | 默认 `none` | 热度更新（GC 用的 mtime 刷新）对同一个块的重复请求如何处理。`none`：每次请求都执行一次 utime；`dispatch_set`：分发线程为每个后端维护等待集合，后端 worker 空闲时才取下一批，等待中的重复块合并；`inflight_set`：已在未完成批次里的块直接跳过。取值不合法时 Store 启动失败。 |
 
 ## Pipeline 健康检查
 

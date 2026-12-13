@@ -27,7 +27,9 @@
 #include <atomic>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 #include "backend_manager.h"
 #include "thread/thread_pool.h"
@@ -35,13 +37,29 @@
 
 namespace UC::PosixStore {
 
+// How the tracker treats repeated touches of one block. Chosen by posix_hotness_dedup_mode.
+enum class HotnessDedupMode {
+    // "none": every touch becomes one utime, as before dedup existed.
+    None,
+    // "dispatch_set": the dispatcher keeps the blocks waiting for a utime in a per-backend set and
+    // hands a backend its next batch only when the backend's worker is free. A repeat of a waiting
+    // block is merged into it.
+    DispatchSet,
+    // "inflight_set": a block that sits in a batch that has not finished is skipped.
+    InflightSet,
+};
+
+// Returns false for an unknown name. The names are none, dispatch_set and inflight_set.
+bool ParseHotnessDedupMode(const std::string& name, HotnessDedupMode& mode);
+
 class HotnessTracker {
 public:
     HotnessTracker() = default;
     HotnessTracker(const HotnessTracker&) = delete;
     HotnessTracker& operator=(const HotnessTracker&) = delete;
     ~HotnessTracker();
-    Status Setup(const SpaceLayout* layout, const BackendManager* backendMgr);
+    Status Setup(const SpaceLayout* layout, const BackendManager* backendMgr,
+                 HotnessDedupMode mode);
     void Touch(const Detail::BlockId& blockId);
 
 private:
@@ -49,17 +67,58 @@ private:
         BackendManager::BackendAttempt attempt;
         std::vector<Detail::BlockId> blocks;
     };
+    // dispatch_set: blocks of one backend that still need a utime and are not in any batch yet.
+    // Only the dispatcher touches it. order keeps FIFO, members drops repeats of a waiting block.
+    struct BackendQueue {
+        // Backend state seen by the latest block routed here, carried by the next batch.
+        BackendManager::BackendAttempt attempt;
+        std::deque<Detail::BlockId> order;
+        std::unordered_set<Detail::BlockId, Detail::BlockIdHasher> members;
+    };
+    // inflight_set: blocks of one backend that sit in a batch not yet finished. The dispatcher adds
+    // them, the worker removes them when the batch is done.
+    struct InFlight {
+        std::mutex mtx;
+        std::unordered_set<Detail::BlockId, Detail::BlockIdHasher> blocks;
+    };
 
+    static void Register(const HotnessTracker* tracker);
+    static void Unregister(const HotnessTracker* tracker);
     void DispatchLoop();
+    // none and inflight_set: groups the blocks by backend and pushes one batch per backend.
+    void Dispatch(std::deque<Detail::BlockId>& blocks);
+    // Removes the blocks of the batch that are already in flight and returns how many.
+    size_t SkipInFlight(size_t index, Batch& batch);
+    // dispatch_set: routes the blocks to the backend queues, merging repeats.
+    void Enqueue(std::deque<Detail::BlockId>& blocks);
+    bool PushBatches();
+    void DropUnhealthy();
+    // Accounts for the blocks that left the pipeline before reaching a worker.
+    void Settle(size_t noBackend, size_t deduped);
+    void ReportGauges();
     void TouchBatch(const Batch& batch);
     const SpaceLayout* layout_{nullptr};
     const BackendManager* backendMgr_{nullptr};
+    HotnessDedupMode mode_{HotnessDedupMode::None};
     std::deque<Detail::BlockId> produceQueue_;
     std::mutex queueMtx_;
-    // Blocks in produceQueue_ plus blocks in queued or running batches.
+    // Blocks in produceQueue_, in the backend queues, and in batches not yet finished. Bounded by
+    // kMaxPendingBlocks.
     std::atomic<size_t> pendingBlocks_{0};
+    // Blocks in batches a worker is running, including workers the pool detached on timeout.
+    std::atomic<size_t> runningBlocks_{0};
+    // Blocks that still need a utime: the backend queues plus unfinished batches. Distinct blocks
+    // when a dedup mode is on.
+    std::atomic<size_t> toTouchBlocks_{0};
     std::atomic<size_t> droppedBlocks_{0};
     std::atomic<bool> stop_{false};
+    // dispatch_set only. Declared before utimeSrv_ so they outlive the workers.
+    std::vector<BackendQueue> backendQueues_;
+    // Batches pushed to the pool that no worker has picked up yet, per backend. A deque because
+    // an atomic cannot move.
+    std::deque<std::atomic<size_t>> waitingBatches_;
+    // inflight_set only. A deque because InFlight holds a mutex and cannot move.
+    std::deque<InFlight> inFlight_;
     ThreadPool<Batch> utimeSrv_;
     std::thread dispatcher_;
 };

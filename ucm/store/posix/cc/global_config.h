@@ -49,6 +49,8 @@ struct Config {
     size_t timeoutMs{30000};
     size_t dataDirShardBytes{3};
     bool posixHotnessEnable{false};
+    // "none", "dispatch_set" or "inflight_set"; see HotnessDedupMode.
+    std::string posixHotnessDedupMode{"none"};
     bool posixGcEnable{true};
     double posixGcRecyclePercent{0.1};
     bool posixGcPreciseMode{true};
