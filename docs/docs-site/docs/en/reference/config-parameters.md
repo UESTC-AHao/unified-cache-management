@@ -89,6 +89,7 @@ Capacity settings do not reserve filesystem space. Coordinate GC ownership for s
 | `posix_gc_concurrency` | Optional | int | Default: `16`, >0. Not set when `posix_capacity_gb` is not configured | GC thread pool worker count. |
 | `posix_gc_task_timeout_ms` | Optional | int | Default: `300000`, >0. Not set when `posix_capacity_gb` is not configured | Single directory task timeout watchdog. `0` = disabled. |
 | `posix_gc_precise_mode` | Optional | bool | Default: `true`. Not set when `posix_capacity_gb` is not configured | `true`: precise mode (global coldest); `false`: performance mode (per-directory coldest). |
+| `posix_hotness_dedup_mode` | Optional | string | Default: `none` | How repeated hotness touches (the mtime refresh GC relies on) of one block are handled. `none`: every touch runs one utime; `dispatch_set`: the dispatcher keeps a per-backend set of waiting blocks and hands the backend its next batch only when its worker is free, merging repeats of a waiting block; `dispatch_unordered`: like `dispatch_set`, but the waiting blocks are kept in the set only, with no FIFO order, so under a long backlog some blocks may wait much longer than others; `inflight_set`: a block that already sits in an unfinished batch is skipped. An invalid value makes the store fail to start. |
 
 ## Pipeline health checks
 

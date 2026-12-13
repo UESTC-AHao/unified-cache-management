@@ -7577,6 +7577,394 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "指标：`ucm:posix_hotness_backlog_blocks` 表示热度更新积压，即还没有 worker 开始处理的热度更新次数（含尚未合并的重复更新），为进程内所有 Posix Store 之和（PP 多阶段时每个阶段各有一个 Store）。每个 Store 未完成的更新达到 655360 后丢弃新的更新。长期上涨说明 utime 跟不上请求；冲高后迅速回落属于突发。代码位置：`ucm/store/posix/cc/hotness_tracker.cc` / `HotnessTracker::ReportGauges`。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": 60000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 196
+      },
+      "id": 86,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "maxHeight": "50%",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "ucm:posix_hotness_backlog_blocks{model_name=\"$model_name\", job=~\"$job\", engine=~\"$engine\", worker_rank=~\"$worker_rank\"}",
+          "legendFormat": "backlog {{engine}} {{worker_rank}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Posix Hotness Backlog",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "指标：`ucm:posix_hotness_to_touch_blocks` 表示当前还需要执行 utime 的不重复块数，含正在执行的批次，为进程内所有 Posix Store 之和。与积压对比：积压远大于该值说明大量更新是重复块，已被合并。代码位置：`ucm/store/posix/cc/hotness_tracker.cc` / `HotnessTracker::ReportGauges`。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": 60000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 196
+      },
+      "id": 87,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "maxHeight": "50%",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "ucm:posix_hotness_to_touch_blocks{model_name=\"$model_name\", job=~\"$job\", engine=~\"$engine\", worker_rank=~\"$worker_rank\"}",
+          "legendFormat": "to touch {{engine}} {{worker_rank}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Posix Hotness To Touch",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "指标：`ucm:posix_hotness_touched_blocks_total` 为热度更新 worker 已执行 utime 的累计块数，这里取速率。积压上涨时该速率即为当前 utime 消费能力；速率下降而积压上升说明后端变慢或卡住。代码位置：`ucm/store/posix/cc/hotness_tracker.cc` / `HotnessTracker::TouchBatch`。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": 60000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 204
+      },
+      "id": 88,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "maxHeight": "50%",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (${perWorker:raw}) (rate(ucm:posix_hotness_touched_blocks_total{model_name=\"$model_name\", job=~\"$job\", engine=~\"$engine\", worker_rank=~\"$worker_rank\"}[$__rate_interval]))",
+          "legendFormat": "touched {{engine}} {{worker_rank}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Posix Hotness Touch Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "description": "指标：`ucm:posix_hotness_deduped_blocks_total` 为被合并掉的热度更新累计次数：同一块已有一次还在等待的 utime，本次不再重复执行。这里取速率，与 Touch Rate 相加约等于热度更新请求速率。代码位置：`ucm/store/posix/cc/hotness_tracker.cc` / `HotnessTracker`。",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": 60000,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 204
+      },
+      "id": 89,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "maxHeight": "50%",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (${perWorker:raw}) (rate(ucm:posix_hotness_deduped_blocks_total{model_name=\"$model_name\", job=~\"$job\", engine=~\"$engine\", worker_rank=~\"$worker_rank\"}[$__rate_interval]))",
+          "legendFormat": "deduped {{engine}} {{worker_rank}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Posix Hotness Dedup Rate",
+      "type": "timeseries"
+    },
+    {
       "type": "row",
       "collapsed": true,
       "datasource": {
@@ -7589,7 +7977,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 196
+        "y": 212
       },
       "panels": [
         {
@@ -7605,7 +7993,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 197
+            "y": 213
           },
           "targets": [
             {
@@ -7690,7 +8078,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 197
+            "y": 213
           },
           "targets": [
             {
@@ -7775,7 +8163,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 205
+            "y": 221
           },
           "targets": [
             {
@@ -7860,7 +8248,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 205
+            "y": 221
           },
           "targets": [
             {
@@ -7941,7 +8329,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 213
+        "y": 229
       },
       "id": 71,
       "panels": [],
@@ -8012,7 +8400,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 214
+        "y": 230
       },
       "id": 72,
       "options": {
@@ -8135,7 +8523,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 214
+        "y": 230
       },
       "id": 73,
       "options": {
@@ -8245,7 +8633,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 222
+        "y": 238
       },
       "id": 74,
       "options": {
@@ -8355,7 +8743,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 222
+        "y": 238
       },
       "id": 75,
       "options": {
@@ -8465,7 +8853,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 230
+        "y": 246
       },
       "id": 76,
       "options": {
@@ -8575,7 +8963,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 230
+        "y": 246
       },
       "id": 77,
       "options": {
@@ -8685,7 +9073,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 238
+        "y": 254
       },
       "id": 78,
       "options": {
@@ -8795,7 +9183,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 246
+        "y": 262
       },
       "id": 79,
       "options": {
@@ -8906,7 +9294,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 246
+        "y": 262
       },
       "id": 80,
       "options": {
@@ -9016,7 +9404,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 254
+        "y": 270
       },
       "id": 81,
       "options": {
@@ -9139,7 +9527,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 254
+        "y": 270
       },
       "id": 82,
       "options": {

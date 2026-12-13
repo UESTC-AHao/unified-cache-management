@@ -158,6 +158,8 @@ Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的�
 | `ucm:posix_h2s_bytes_total` | 从主机缓冲写入 Posix 存储的累计字节数[^posix-bytes] |
 | `ucm:posix_lookup_query_blocks_total` | 提交给 Posix Lookup 的块总数 |
 | `ucm:posix_lookup_hit_blocks_total` | Posix Lookup 找到的块数 |
+| `ucm:posix_hotness_touched_blocks_total` | 热度更新 worker 已执行 utime 的块数（累计） |
+| `ucm:posix_hotness_deduped_blocks_total` | 被合并掉的热度更新次数：同一块已有一次还在等待的 utime，本次不再重复执行 |
 
 #### Gauges
 
@@ -168,6 +170,8 @@ Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的�
 | `ucm:posix_store_usage_ratio` | 估算的 Posix 逻辑容量使用率 |
 | `ucm:posix_store_health` | 生效的熔断器状态：1 表示可用，0 表示熔断 |
 | `ucm:posix_gc_running` | 垃圾回收状态：1 表示运行中，0 表示空闲 |
+| `ucm:posix_hotness_backlog_blocks` | 热度更新积压：还没有 worker 开始处理的热度更新次数，为进程内所有 Posix Store 之和；每个 Store 未完成的更新达到 655360 后丢弃新的更新 |
+| `ucm:posix_hotness_to_touch_blocks` | 当前还需要执行 utime 的不重复块数（含正在执行的批次），为进程内所有 Posix Store 之和 |
 
 #### Histograms
 

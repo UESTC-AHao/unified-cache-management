@@ -176,6 +176,7 @@ private:
         inConfig.GetNumber("timeout_ms", config.timeoutMs);
         inConfig.GetNumber("data_dir_shard_bytes", config.dataDirShardBytes);
         inConfig.Get("posix_hotness_enable", config.posixHotnessEnable);
+        inConfig.Get("posix_hotness_dedup_mode", config.posixHotnessDedupMode);
         inConfig.Get("posix_gc_enable", config.posixGcEnable);
         inConfig.Get("posix_gc_recycle_percent", config.posixGcRecyclePercent);
         inConfig.Get("posix_gc_precise_mode", config.posixGcPreciseMode);
@@ -278,6 +279,13 @@ private:
                 }
             }
         }
+        HotnessDedupMode dedupMode;
+        if (!ParseHotnessDedupMode(config.posixHotnessDedupMode, dedupMode)) {
+            return Status::InvalidParam(
+                "invalid hotness dedup mode({}), use none, dispatch_set, dispatch_unordered or "
+                "inflight_set",
+                config.posixHotnessDedupMode);
+        }
         if (config.deviceId == -1) { return Status::OK(); }
         if (config.tensorSize == 0 || config.shardSize < config.tensorSize ||
             config.blockSize < config.shardSize || config.shardSize % config.tensorSize != 0 ||
@@ -326,6 +334,7 @@ private:
         UC_INFO("Set {}::DataDirShardBytes to {}.", ns, config.dataDirShardBytes);
         UC_INFO("Set {}::HotnessTrackerEnable to {}.", ns,
                 config.deviceId == -1 || config.posixHotnessEnable);
+        UC_INFO("Set {}::HotnessDedupMode to {}.", ns, config.posixHotnessDedupMode);
         if (config.posixGcEnable) {
             UC_INFO("Set {}::PosixGcHeartbeatIntervalSec to {}.", ns,
                     config.posixGcHeartbeatIntervalSec);

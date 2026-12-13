@@ -44,7 +44,12 @@ Status SpaceManager::Setup(const Config& config)
         if (s.Failure()) [[unlikely]] { return s; }
     }
     if (hotnessTrackerEnable_) {
-        s = hotnessTracker_.Setup(&layout_, &backendMgr_);
+        HotnessDedupMode dedupMode;
+        if (!ParseHotnessDedupMode(config.posixHotnessDedupMode, dedupMode)) {
+            return Status::InvalidParam("invalid hotness dedup mode({})",
+                                        config.posixHotnessDedupMode);
+        }
+        s = hotnessTracker_.Setup(&layout_, &backendMgr_, dedupMode);
         if (s.Failure()) [[unlikely]] { return s; }
     }
     if (gcEnable_) {
