@@ -61,7 +61,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": cache_rank_capacity_gb,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -140,7 +139,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 32,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -220,7 +218,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 16,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -286,7 +283,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 16,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],

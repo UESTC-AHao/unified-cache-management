@@ -164,7 +164,7 @@ BackendManager::~BackendManager()
     if (probeThread_.joinable()) { probeThread_.join(); }
 }
 
-Status BackendManager::Setup(const Config& config, const SpaceLayout* layout)
+Status BackendManager::Setup(const Config& config, const SpaceLayout* layout, bool needGcExecutor)
 {
     if (!storageBackends_.empty()) {
         return Status::InvalidParam("backend manager already set up");
@@ -233,7 +233,7 @@ Status BackendManager::Setup(const Config& config, const SpaceLayout* layout)
         const auto perBackendMs = config.timeoutMs / BackendCount();
         ioTimeoutMs_ = std::max<size_t>(1, perBackendMs - std::min<size_t>(1000, perBackendMs / 2));
     }
-    if (config.posixGcEnable) {
+    if (needGcExecutor) {
         status = gcExecutor_.Setup(BackendCount(), ioTimeoutMs_);
         if (status.Failure()) { return status; }
     }

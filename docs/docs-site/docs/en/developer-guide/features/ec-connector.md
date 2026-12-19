@@ -62,7 +62,6 @@ ucm_ec_connector:
   ucm_connector_config:
     store_pipeline: "Cache|Posix"
     storage_backends: "/mnt/test"         # Cold-tier directory; adjust to a writable path, colon-separate for several
-    posix_capacity_gb: 10240
     posix_io_engine: "psync"
     posix_data_trans_concurrency: 128
   encoder_cache_config:

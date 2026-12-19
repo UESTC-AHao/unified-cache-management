@@ -35,7 +35,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-#include "gc_lease.h"
+#include "backend_manager.h"
 #include "global_config.h"
 #include "space_layout.h"
 #include "status/status.h"
@@ -110,8 +110,6 @@ private:
     size_t cycleRemoved_{0};
     // Files removed in the latest finished check interval, read by the process-wide report.
     std::atomic<size_t> lastIntervalRemoved_{0};
-    GcLease lease_;
-    bool leaseEnable_{false};
 };
 
 }  // namespace UC::PosixStore

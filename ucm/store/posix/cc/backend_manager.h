@@ -45,7 +45,10 @@ public:
     };
 
     ~BackendManager();
-    Status Setup(const Config& config, const SpaceLayout* layout);
+    // `needGcExecutor` starts the executor that bounds the GC heartbeat's backend I/O. Only the
+    // standalone ucm-gc daemon needs it; instances no longer run GC, so they pass false and skip
+    // the extra thread pool.
+    Status Setup(const Config& config, const SpaceLayout* layout, bool needGcExecutor = false);
     Expected<std::string> GetBackendForBlock(const Detail::BlockId& blockId,
                                              const std::vector<std::string>& excluded = {}) const;
     // The block's primary backend, or StoreUnhealthy when that backend is unhealthy.

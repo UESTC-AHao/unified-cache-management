@@ -147,7 +147,6 @@ def create_store() -> UcmKVStoreBaseV1:
     config["posix_hotness_enable"] = True
     config["posix_hotness_concurrency"] = posix_hotness_concurrency
     # GC would delete files while they are being touched, so keep it off here.
-    config["posix_gc_enable"] = False
     return UcmConnectorFactoryV1.create_connector(class_name, config, module_path)
 
 

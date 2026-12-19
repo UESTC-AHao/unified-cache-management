@@ -58,7 +58,6 @@ flowchart LR
 | `role` | `SCHEDULER` / `WORKER` (from vLLM) | Scheduler skips device/transfer initialization (`device_id=-1`); Worker resolves its torch device and transfer device (CUDA / NPU) |
 | `is_producer` / `is_consumer` | Derived from `ec_transfer_config.ec_role` (`ec_producer` / `ec_consumer` / `ec_both`) | Producer runs save paths and EPD `request_finished()` metadata/width publishing; Consumer runs lookup, EPD admission, and load paths |
 | `is_save_rank` | Worker-only: `pp_first && tp_rank==0 && pcp_rank==0` | Single writer rank per DP domain executing `dump_data` to prevent redundant writes across TP/PCP ranks; all participating ranks execute `load_data` |
-| `gc_owner` | `role == SCHEDULER && dp_rank == 0` | Sole owner of `posix_gc_enable=True` to avoid multi-process Posix GC races |
 
 ---
 
@@ -74,7 +73,6 @@ ucm_ec_connector:
   ucm_connector_config:
     store_pipeline: "Cache|Posix"
     storage_backends: "/mnt/test"
-    posix_capacity_gb: 10240
     posix_io_engine: "psync"
     posix_data_trans_concurrency: 128
     cache_rank_capacity_gb: 3
@@ -211,7 +209,7 @@ num_chunks                  = num_full_chunks + (1 if tail_bytes else 0)
 - **Worker single-step save deduplication**: `ECWorker.save_caches()` and `start_save_caches()` share `_step_saved_ids` across **all producer modes** (both non-EPD and EPD), skipping duplicate `mm_hash` submissions within a step (`ec_save_dedup_skipped_total`), retrying on submission failure, and clearing on `get_finished()`.
 - **StoreV1 assembly (`create_ucm_ec_store`)**:
   - Sets `tensor_size_list = [layout.chunk_bytes]` and derives 4096-byte aligned `shard_size` / `block_size` via `_get_store_io_sizes()`;
-  - Computes `gc_block_size` via `_get_store_gc_block_size()` (exact `chunk_bytes` for `YuanRong|Posix`, aligned `block_size` otherwise) and grants `posix_gc_enable=True` exclusively to `gc_owner` (DP0 Scheduler);
+  - Sets no GC options: reclamation is the standalone `ucm-gc` daemon, which reads the persisted file size from the `.ucm_gc.meta` the worker's Posix store publishes, so the scheduler no longer needs a block size;
   - Injects `share_buffer_enable=True`, `use_gdr=False`, `local_rank_size = cache_rank_count(parallel_config)`, NUMA affinity, and the per-rank budget multiplied by the local EC worker count on a shallow copy without mutating user YAML.
 
 ---

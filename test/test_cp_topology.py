@@ -278,12 +278,10 @@ class PPCombinationTests(unittest.TestCase):
         config = dict(
             storage_backends="/shared",
             cache_rank_capacity_gb=10,
-            posix_capacity_gb=100,
         )
         worker._configure_pp_store(config, 1, 20, 18)
         self.assertEqual(config["local_rank_size"], 8)
         self.assertEqual(config["cache_buffer_capacity_gb"], 80)
-        self.assertEqual(config["posix_capacity_gb"], 50)
         self.assertEqual(config["storage_backends"], ["/stage1/20/18"])
 
     def test_pp_without_pcp_budget_preserved(self):
@@ -346,7 +344,6 @@ class PPCombinationTests(unittest.TestCase):
     ):
         worker = self.worker()
         worker._is_pp = True
-        worker._gc_owner = False
         worker.connector_configs = [
             {
                 "ucm_connector_name": "fake",

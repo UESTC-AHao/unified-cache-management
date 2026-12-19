@@ -45,14 +45,13 @@
         ucm_connector_config:
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/kv-shared"
-          posix_capacity_gb: 20480
           posix_io_engine: "psync"
           posix_data_trans_concurrency: 32
     use_layerwise: false
     ```
 
     - `use_layerwise: false` selects **asynchronous whole-tensor I/O**: KV is loaded and saved asynchronously in whole tensors instead of layer-by-layer layerwise transfers.
-    - `posix_capacity_gb: 20480` sets the shared L3 capacity budget; the `psync` engine with `posix_data_trans_concurrency: 32` controls read concurrency.
+    - The `psync` engine with `posix_data_trans_concurrency: 32` controls read concurrency. The shared L3 capacity budget is set on `ucm-gc` (`--capacity-gb 20480`); see "Posix capacity reclamation (ucm-gc)" in the [configuration reference](../../../reference/config-parameters.md).
     - In this deployment Decode does not read UCM storage, so no UCM configuration or `UCM_CONFIG_FILE` is needed.
 
     ### 1.4 Prepare the Scripts

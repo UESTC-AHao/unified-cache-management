@@ -227,7 +227,7 @@ The V1 factory registers `UcmPipelineStore`. Pipeline loads registered builders 
 - `ucm/store/pipeline/connector.py` defines the registered compositions and loaded libraries.
 - `ucm/store/cache/v2/global_config.h` owns buffer defaults and minimum-size checks.
 - `ucm/store/posix/cc/posix_store.cc` owns filesystem configuration and health probes.
-- `ucm/integration/vllm/ucm_connector.py` supplies layout, shared-buffer defaults, and GC ownership.
+- `ucm/integration/vllm/ucm_connector.py` supplies layout and shared-buffer defaults. Disk reclamation is the standalone `ucm-gc` daemon.
 
 ### ds3fs
 

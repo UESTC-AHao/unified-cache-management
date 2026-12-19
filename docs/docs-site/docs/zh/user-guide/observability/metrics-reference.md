@@ -148,7 +148,7 @@ Cache Store 利用主机缓冲衔接设备与下层存储，适合判断**加载
 
 Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的命中、读写速度和容量压力**。`posix_lookup_hit_blocks_total` 与 `posix_lookup_query_blocks_total` 的增量比值，只表示已经查询到 Posix 这一层的块命中率。
 
-读写变慢时，对照任务耗时与排队耗时；容量方面把逻辑使用率与 `posix_gc_running` 放在一起看。GC 运行本身是正常回收行为；`posix_store_health = 0` 表示熔断器阻止新操作。逻辑使用率来自 GC 采样估算，不能替代宿主机文件系统的剩余空间检查。
+读写变慢时，对照任务耗时与排队耗时；容量方面把逻辑使用率与 `posix_gc_running` 放在一起看。GC 运行本身是正常回收行为；`posix_store_health = 0` 表示熔断器阻止新操作。逻辑使用率来自 GC 采样估算，不能替代宿主机文件系统的剩余空间检查。回收迁移到独立的 `ucm-gc` 进程后，逻辑使用率与 GC 相关序列不再导出，请改看 `ucm-gc` 日志与宿主机文件系统剩余空间。
 
 #### Counters
 
@@ -166,12 +166,12 @@ Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的�
 
 | 指标 | 说明 |
 | ---------------------------------- | -------------------------------------------------------------- |
-| `ucm:posix_store_used_bytes` | 根据 GC 采样估算的 Posix 逻辑已用容量，单位字节 |
-| `ucm:posix_store_capacity_bytes` | 配置的 Posix 逻辑容量，单位字节 |
-| `ucm:posix_store_usage_ratio` | 估算的 Posix 逻辑容量使用率 |
+| `ucm:posix_store_used_bytes` | 根据 GC 采样估算的 Posix 逻辑已用容量，单位字节 **实例内 GC 移除后不再导出：** 回收在独立的 `ucm-gc` 进程中执行，该进程不导出指标；相同信息见其日志（`GC sampling`、`GC completed: removed=`）。 |
+| `ucm:posix_store_capacity_bytes` | 配置的 Posix 逻辑容量，单位字节 **实例内 GC 移除后不再导出：** 回收在独立的 `ucm-gc` 进程中执行，该进程不导出指标；相同信息见其日志（`GC sampling`、`GC completed: removed=`）。 |
+| `ucm:posix_store_usage_ratio` | 估算的 Posix 逻辑容量使用率 **实例内 GC 移除后不再导出：** 回收在独立的 `ucm-gc` 进程中执行，该进程不导出指标；相同信息见其日志（`GC sampling`、`GC completed: removed=`）。 |
 | `ucm:posix_store_health` | 生效的熔断器状态：1 表示可用，0 表示熔断 |
-| `ucm:posix_gc_running` | 垃圾回收状态：1 表示运行中，0 表示空闲 |
-| `ucm:posix_gc_cycle_removed_files` | 最近一个 GC 检查间隔（`posix_gc_check_interval_sec`，默认 30 秒）内删除的文件数；该间隔没有执行 GC 时为 0；PP 多 stage 时为进程内各 stage 之和 |
+| `ucm:posix_gc_running` | 垃圾回收状态：1 表示运行中，0 表示空闲 **实例内 GC 移除后不再导出：** 回收在独立的 `ucm-gc` 进程中执行，该进程不导出指标；相同信息见其日志（`GC sampling`、`GC completed: removed=`）。 |
+| `ucm:posix_gc_cycle_removed_files` | 最近一个 GC 检查间隔（`posix_gc_check_interval_sec`，默认 30 秒）内删除的文件数；该间隔没有执行 GC 时为 0；PP 多 stage 时为进程内各 stage 之和 **实例内 GC 移除后不再导出：** 回收在独立的 `ucm-gc` 进程中执行，该进程不导出指标；相同信息见其日志（`GC sampling`、`GC completed: removed=`）。 |
 | `ucm:posix_hotness_pending_blocks` | 热度更新积压块数，为进程内所有 Posix Store 之和：待分发队列加上尚未完成的 utime 批次（含超时后被线程池分离的 worker 仍持有的批次）；每个 Store 达到 655360 后开始丢弃 |
 
 #### Histograms

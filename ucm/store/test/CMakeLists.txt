@@ -23,6 +23,7 @@ if(BUILD_UNIT_TESTS)
     target_include_directories(ucmstore.test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/case)
     target_link_libraries(ucmstore.test PRIVATE
         posixstore cachestore fakestore healthbreakerstore
+        posixgc_core
         gtest_main gtest gmock
     )
     if(TARGET dramstore AND TARGET drampool_core)

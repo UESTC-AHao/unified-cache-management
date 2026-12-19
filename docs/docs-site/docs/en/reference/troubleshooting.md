@@ -141,12 +141,12 @@ If registration still fails, check the device runtime logs for the reported stat
 
 **Common causes**:
 - Disk space is full at the `storage_backends` path
-- `posix_capacity_gb` is set larger than actual disk capacity
-- GC is not enabled or not aggressive enough
+- `ucm-gc`'s `--capacity-gb` is set larger than actual disk capacity
+- `ucm-gc` is not deployed, or reclamation does not keep up
 
 **Solution**:
 1. Check disk space: `df -h <storage_backends_path>`
-2. Set `posix_capacity_gb` to the maximum filesystem capacity available to UCM, in GiB. For remote storage, use a filesystem dedicated to UCM KV cache and enter its full usable capacity.
+2. Set `ucm-gc`'s `--capacity-gb` to the maximum filesystem capacity available to UCM, in GiB. For remote storage, use a filesystem dedicated to UCM KV cache and enter its full usable capacity. Confirm `ucm-gc` is running against this backend; reclamation no longer starts with the instance.
 3. Check the GC threshold. With a positive capacity and default settings, GC starts when estimated KV cache usage reaches 70% of the configured capacity.
 
 #### Error Code -50010 (Timeout)

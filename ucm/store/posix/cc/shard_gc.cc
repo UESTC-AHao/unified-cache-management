@@ -116,8 +116,6 @@ Status ShardGarbageCollector::Setup(const SpaceLayout* layout, const BackendMana
     config_ = config;
     auto s = ValidateAndInitCapacity();
     if (s.Failure()) { return s; }
-    leaseEnable_ = config_.posixGcCrossInstanceLock;
-    if (leaseEnable_) { lease_.Setup(config_, backendMgr_); }
     Register(&lastIntervalRemoved_);
     auto success = gcPool_.SetWorkerFn([this](ShardTaskContext& ctx, auto&) { ProcessTask(ctx); })
                        .SetWorkerTimeoutFn(
@@ -148,7 +146,6 @@ void ShardGarbageCollector::StopBackgroundCheck()
     gcCheckCv_.notify_all();
     if (gcCheckWorker_.joinable()) { gcCheckWorker_.join(); }
     Unregister(&lastIntervalRemoved_);
-    if (leaseEnable_) { lease_.RequestStop(); }
 }
 
 void ShardGarbageCollector::GCCheckLoop()
@@ -159,27 +156,10 @@ void ShardGarbageCollector::GCCheckLoop()
     }
     while (!stop_.load()) {
         cycleRemoved_ = 0;
-        if (!leaseEnable_) {
-            RunGcCycle();
-        } else {
-            switch (lease_.TryAcquire()) {
-                case GcLease::Acquisition::Acquired:
-                    RunGcCycle();
-                    lease_.Release();
-                    break;
-                case GcLease::Acquisition::HeldByPeer:
-                    UC_INFO("Another instance holds the GC lock; skipping this cycle.");
-                    break;
-                case GcLease::Acquisition::Unavailable:
-                    UC_WARN(
-                        "GC lock is unusable; skipping this cycle. Capacity will not be "
-                        "reclaimed until this is resolved.");
-                    break;
-            }
-        }
-        // Reported once per check interval, and 0 when no GC ran (not triggered, or a peer holds
-        // the lock), so the gauge shows what each interval removed and never a stale older value.
-        // The value is summed over every collector in the process, one per PP stage.
+        RunGcCycle();
+        // Reported once per check interval, and 0 when no GC ran, so the gauge shows what each
+        // interval removed and never a stale older value. The value is summed over every
+        // collector in the process, one per target.
         lastIntervalRemoved_.store(cycleRemoved_, std::memory_order_relaxed);
         UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_cycle_removed_files"),
                                  static_cast<double>(ProcessRemoved()));
@@ -201,13 +181,6 @@ void ShardGarbageCollector::RunGcCycle()
     const bool gcRunning = trigger;
     if (gcRunning) { UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 1.0); }
     while (!stop_.load() && trigger) {
-        if (leaseEnable_ && !lease_.HoldsLock()) {
-            UC_WARN(
-                "Lost the GC lock after {} round(s); a peer has taken over. Stopping this "
-                "drain to avoid concurrent reclamation.",
-                rounds);
-            break;
-        }
         bool gcLimited = Execute();
         rounds++;
         if (gcLimited) { continue; }

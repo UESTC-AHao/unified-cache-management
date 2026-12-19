@@ -32,8 +32,6 @@ from ucm.integration.vllm.ucm_connector import (
     KVConnectorTransferResults,
     UCMDirectConnector,
     UCMLiteConnector,
-    _get_store_gc_block_size,
-    _scheduler_read_block_size,
     _use_ucm_connector_cpu_affinity,
     build_kv_hash_meta,
 )
@@ -1693,9 +1691,6 @@ class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
             ]
         config["unique_id"] = f"{self.unique_id}_fawa_{store_suffix}"
         self._namespace_storage_backends(config, store_suffix)
-        config["posix_gc_enable"] = self._gc_owner
-        if config.get("posix_capacity_gb", None) is not None:
-            config["posix_capacity_gb"] = int(config["posix_capacity_gb"]) // 2
         return name, module_path, config
 
     @staticmethod
@@ -1791,35 +1786,11 @@ class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
                     f"GC file size of {label} does not match real file size. "
                     f"Worker: {padded_size}, Scheduler: {self.file_size[label]}"
                 )
-            gc_size = _get_store_gc_block_size(
-                str(config.get("store_pipeline", "")),
-                tensor_size_list,
-                padded_size,
-                padded_size,
-            )
-            # Count load/save metrics with the same per-record size as GC.
-            self.file_size[label] = gc_size
-            self._publish_block_size(gc_size, store_suffix=store_suffix)
+            # Metrics count one record at the size that actually lands on disk.
+            self.file_size[label] = padded_size
             if cpu_affinity_cores:
                 config["cpu_affinity_cores"] = list(cpu_affinity_cores)
         else:
-            if self._gc_owner:
-                # EngineCore finishes worker KV cache registration (which
-                # publishes this size) synchronously before it creates the
-                # scheduler. The file is keyed by the worker's ppid, which
-                # equals the EngineCore pid only for the multiproc executor;
-                # Ray and external_launcher keep the layer-count estimate.
-                size = _scheduler_read_block_size(
-                    store_suffix=store_suffix,
-                )
-                if size is not None:
-                    self.file_size[label] = size
-                else:
-                    logger.warning(
-                        f"FAWA {label} worker-published record size not found "
-                        "(expected with Ray or external_launcher); falling "
-                        f"back to estimated block_size {self.file_size[label]}."
-                    )
             config["block_size"] = self.file_size[label]
         logger.info(
             f"create FAWA {label} {name} with config: "

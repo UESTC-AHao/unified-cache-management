@@ -64,7 +64,7 @@
 
     如果使用标准引擎镜像，先在 **P 容器**内按[安装说明](../../quick_start/index.md#vllm-ascend-wheel)安装匹配 A5 和 vLLM-Ascend 0.30.0 的 UCM。使用已包含 UCM 的镜像可跳过安装。
 
-    创建 `/workspace/ucm.yaml`。`Cache|Posix` 将缓存写入 P 宿主机的 `/data/ucm/glm53flash`，D 无需挂载 P 的缓存目录。请按实际磁盘预算调整 `posix_capacity_gb`，示例值为 10240 GiB。
+    创建 `/workspace/ucm.yaml`。`Cache|Posix` 将缓存写入 P 宿主机的 `/data/ucm/glm53flash`，D 无需挂载 P 的缓存目录。磁盘预算在 `ucm-gc` 上用 `--capacity-gb` 设置（例如 10240 GiB），见[配置参考](../../../reference/config-parameters.md)的「Posix 容量回收（ucm-gc）」。
 
     ```bash
     mkdir -p /workspace/storage/glm53flash
@@ -74,7 +74,6 @@
         ucm_connector_config:
           store_pipeline: "Cache|Posix"
           storage_backends: "/workspace/storage/glm53flash"
-          posix_capacity_gb: 10240
           posix_io_engine: "psync"
           posix_data_trans_concurrency: 32
     EOF

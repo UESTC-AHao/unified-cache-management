@@ -280,7 +280,6 @@ def store_config(args, workload, run_id, rank, *, seed=False):
             posix_io_engine=args.posix_engine,
             posix_data_trans_concurrency=args.posix_concurrency,
             posix_lookup_concurrency=args.posix_lookup_concurrency,
-            posix_gc_enable=False,
         )
     if seed:
         return config

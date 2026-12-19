@@ -24,8 +24,8 @@
 #include "space_manager.h"
 #include <algorithm>
 #include <atomic>
+#include "gc_meta.h"
 #include "logger/logger.h"
-#include "metrics_api.h"
 #include "posix_file.h"
 
 namespace UC::PosixStore {
@@ -33,23 +33,19 @@ namespace UC::PosixStore {
 Status SpaceManager::Setup(const Config& config)
 {
     hotnessTrackerEnable_ = config.deviceId == -1 || config.posixHotnessEnable;
-    gcEnable_ = config.posixGcEnable && config.posixCapacityGb > 0;
-    UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 0.0);
     auto s = layout_.Setup(config);
     if (s.Failure()) [[unlikely]] { return s; }
-    s = backendMgr_.Setup(config, &layout_);
+    // Instances never run the collector, so they do not need the GC executor that backs its
+    // heartbeat. The standalone ucm-gc daemon starts its own executor.
+    s = backendMgr_.Setup(config, &layout_, false);
     if (s.Failure()) { return s; }
-    if (config.posixGcEnable) {
-        s = gcConfigGuard_.Setup(config, &backendMgr_);
-        if (s.Failure()) [[unlikely]] { return s; }
-    }
+    // Publish once the backends are initialized and their startup I/O check has passed, so the
+    // metadata only ever appears in a directory ucm-gc can actually work on. This is the only GC
+    // responsibility left in the instance: the collector itself now runs in the daemon.
+    GcMeta::Publish(config, backendMgr_.Backends());
     if (hotnessTrackerEnable_) {
         s = hotnessTracker_.Setup(&layout_, &backendMgr_,
                                   static_cast<size_t>(config.posixHotnessConcurrency));
-        if (s.Failure()) [[unlikely]] { return s; }
-    }
-    if (gcEnable_) {
-        s = gcMgr_.Setup(&layout_, &backendMgr_, config);
         if (s.Failure()) [[unlikely]] { return s; }
     }
     auto prefixSuccess =

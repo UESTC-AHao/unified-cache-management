@@ -45,14 +45,13 @@
         ucm_connector_config:
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/kv-shared"
-          posix_capacity_gb: 20480
           posix_io_engine: "psync"
           posix_data_trans_concurrency: 32
     use_layerwise: false
     ```
 
     - `use_layerwise: false` 采用**异步整存取**：KV 以整张量为单位异步加载与保存，而非 layerwise 的逐层搬运。
-    - `posix_capacity_gb: 20480` 设置共享 L3 容量预算；`psync` 引擎搭配 `posix_data_trans_concurrency: 32` 控制读并发。
+    - `psync` 引擎搭配 `posix_data_trans_concurrency: 32` 控制读并发。共享 L3 容量预算在 `ucm-gc` 上设置（`--capacity-gb 20480`），见[配置参考](../../../reference/config-parameters.md)的「Posix 容量回收（ucm-gc）」。
     - 本方案中 Decode 不读取 UCM 存储，无需 UCM 配置与 `UCM_CONFIG_FILE`。
 
     ### 1.4 准备脚本

@@ -47,10 +47,8 @@ from ucm.integration.vllm.ucm_connector import (
     UCMDirectConnector,
     UCMLiteConnector,
     UCMWorkerMetadata,
-    _get_store_gc_block_size,
     _get_store_io_sizes,
     _record_counter,
-    _scheduler_read_block_size,
     _short_list,
     _use_ucm_connector_cpu_affinity,
 )
@@ -3823,20 +3821,11 @@ class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
             )
             config["shard_size"] = shard_size * self.blocks_per_chunk
             config["block_size"] = block_size * self.blocks_per_chunk
-            gc_block_size = config["block_size"]
             if uses_packed_hla_layout(self._kv_cache_config):
                 config["shard_size"], config["block_size"] = _get_store_io_sizes(
                     config["shard_size"], config["block_size"]
                 )
-                gc_block_size = _get_store_gc_block_size(
-                    str(config.get("store_pipeline", "")),
-                    config["tensor_size_list"],
-                    config["shard_size"],
-                    config["block_size"],
-                )
-            self._store_block_size = gc_block_size
-            if not getattr(self, "_is_pp", False):
-                self._publish_block_size(gc_block_size)
+            self._store_block_size = config["block_size"]
             buffer_addrs = kv_cache_layout.base_ptrs.reshape(-1).tolist()
             buffer_sizes = kv_cache_layout.buffer_sizes.reshape(-1).tolist()
             gpu_kv_buffer_set = set()
@@ -3860,19 +3849,6 @@ class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
         elif getattr(self, "_is_pp", False):
             config["block_size"] = block_size_override
             config["store_pipeline"] = "Posix"
-        elif self._gc_owner:
-            bs = _scheduler_read_block_size()
-            if bs is None:
-                config_base = self.block_size * self.element_size * self.head_size
-                bs = (
-                    config_base
-                    * self.num_layers
-                    * (1 if self.is_mla else self.num_head * 2)
-                    * self.blocks_per_chunk
-                )
-                logger.warning(f"Falling back to manual block_size estimate: {bs}")
-            config["block_size"] = bs
-        config["posix_gc_enable"] = self._gc_owner
         logger.info(f"create {name} with config: {config}")
         store = UcmConnectorFactoryV1.create_connector(name, config, module_path)
         if self._role == KVConnectorRole.WORKER and kv_cache_layout is not None:

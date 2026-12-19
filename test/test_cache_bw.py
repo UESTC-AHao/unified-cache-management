@@ -301,7 +301,7 @@ class CacheBandwidthTest(unittest.TestCase):
         self.assertEqual(seed["storage_backends"], load["storage_backends"])
         self.assertEqual(seed["tensor_size"], workload.shard_size)
         self.assertEqual(seed["block_size"], load["block_size"])
-        self.assertFalse(seed["posix_gc_enable"])
+        self.assertNotIn("posix_gc_enable", seed)
 
     def test_cache_hit_applies_direct_io(self):
         for direct_io in (True, False):

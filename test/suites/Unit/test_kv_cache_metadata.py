@@ -406,13 +406,11 @@ def test_store_startup_exports_metadata_by_default(
     config["storage_backends"] = [str(backend)]
     config["store_pipeline"] = pipeline
     connector._role = role
-    connector._gc_owner = False
     connector._base_store_config = lambda _: ("UcmPipelineStore", None, dict(config))
     connector._get_world_size = lambda: 1
     connector._configure_numa_placement = lambda _: None
     connector._set_default_shm_buffer_capacity = lambda _: None
     connector._store_gpu_buffers = lambda _: ([], [])
-    connector._publish_block_size = lambda *_args, **_kwargs: None
     connector._summarize_store_config = lambda value: value
     connector.device_id = 0
     connector.is_v41_layout = True
@@ -421,7 +419,6 @@ def test_store_startup_exports_metadata_by_default(
         KVConnectorRole=NS(WORKER="worker"),
         UcmConnectorFactoryV1=NS(create_connector=lambda *_: created),
         round_up=lambda n, a: (n + a - 1) // a * a,
-        _get_store_gc_block_size=lambda _, _sizes, _shard, block: block,
     )
     monkeypatch.setattr(metadata, "logger", hma.logger)
     if build_error:

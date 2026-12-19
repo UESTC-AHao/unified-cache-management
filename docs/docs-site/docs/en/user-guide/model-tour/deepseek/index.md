@@ -59,7 +59,6 @@
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/cache"
           io_direct: false
-          posix_capacity_gb: 0
           use_gdr: false
 
     enable_event_sync: true
@@ -72,7 +71,7 @@
     ```
 
     - `Cache|Posix` transfers KV data through host memory and persists it under `/data/ucm/cache`.
-    - `posix_capacity_gb: 0` disables capacity-based Posix garbage collection; it does not disable filesystem writes.
+    - Disk reclamation is the standalone `ucm-gc` daemon; see "Posix capacity reclamation (ucm-gc)" in the configuration reference.
 
     For parameter definitions, see [Configuration Parameters](../../../reference/config-parameters.md).
 
@@ -205,7 +204,6 @@
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/cache"
           io_direct: false
-          posix_capacity_gb: 0
           use_gdr: false
 
     enable_event_sync: true
@@ -218,7 +216,7 @@
     ```
 
     - `Cache|Posix` transfers KV data through host memory and persists it under `/data/ucm/cache`.
-    - `posix_capacity_gb: 0` disables capacity-based Posix garbage collection; it does not disable filesystem writes.
+    - Disk reclamation is the standalone `ucm-gc` daemon; see "Posix capacity reclamation (ucm-gc)" in the configuration reference.
 
     For parameter definitions, see [Configuration Parameters](../../../reference/config-parameters.md).
 

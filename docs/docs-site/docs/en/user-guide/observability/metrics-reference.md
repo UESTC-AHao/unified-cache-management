@@ -148,7 +148,7 @@ No Cache Store-specific Gauges are exported by default.
 
 Posix Store reads and writes KV data through the filesystem. Use it to understand **file-backend hits, read/write speed and capacity pressure**. The ratio of increases in `posix_lookup_hit_blocks_total` and `posix_lookup_query_blocks_total` describes only blocks actually queried at the Posix layer.
 
-For slow I/O, compare task duration with queue wait. For capacity, view logical usage alongside `posix_gc_running`. Running GC is normal reclamation activity; `posix_store_health = 0` means the circuit breaker is blocking new operations. Logical usage is estimated from GC samples and does not replace checking host filesystem free space.
+For slow I/O, compare task duration with queue wait. For capacity, view logical usage alongside `posix_gc_running`. Running GC is normal reclamation activity; `posix_store_health = 0` means the circuit breaker is blocking new operations. Logical usage is estimated from GC samples and does not replace checking host filesystem free space. Since reclamation moved to the standalone `ucm-gc` process, the logical-usage and GC series are no longer exported; use the `ucm-gc` log and host filesystem free space instead.
 
 #### Counters
 
@@ -166,12 +166,12 @@ For slow I/O, compare task duration with queue wait. For capacity, view logical 
 
 | Metric                             | Description                                                    |
 | ---------------------------------- | -------------------------------------------------------------- |
-| `ucm:posix_store_used_bytes`     | Estimated logical Posix Store usage in bytes from GC sampling  |
-| `ucm:posix_store_capacity_bytes` | Configured logical Posix Store capacity in bytes               |
-| `ucm:posix_store_usage_ratio`    | Estimated logical Posix Store usage ratio                      |
+| `ucm:posix_store_used_bytes`     | Estimated logical Posix Store usage in bytes from GC sampling **Not exported since in-instance GC was removed:** reclamation runs in the standalone `ucm-gc` process, which does not export metrics; read the same facts from its log (`GC sampling`, `GC completed: removed=`). |
+| `ucm:posix_store_capacity_bytes` | Configured logical Posix Store capacity in bytes **Not exported since in-instance GC was removed:** reclamation runs in the standalone `ucm-gc` process, which does not export metrics; read the same facts from its log (`GC sampling`, `GC completed: removed=`). |
+| `ucm:posix_store_usage_ratio`    | Estimated logical Posix Store usage ratio **Not exported since in-instance GC was removed:** reclamation runs in the standalone `ucm-gc` process, which does not export metrics; read the same facts from its log (`GC sampling`, `GC completed: removed=`). |
 | `ucm:posix_store_health`         | Effective circuit-breaker state: 1 is available and 0 is fused |
-| `ucm:posix_gc_running`           | Garbage collection state: 1 is running and 0 is idle           |
-| `ucm:posix_gc_cycle_removed_files` | Files removed by the GC check of the latest interval (`posix_gc_check_interval_sec`, default 30 s); 0 when no GC ran. Summed over the PP stage stores in the process |
+| `ucm:posix_gc_running`           | Garbage collection state: 1 is running and 0 is idle **Not exported since in-instance GC was removed:** reclamation runs in the standalone `ucm-gc` process, which does not export metrics; read the same facts from its log (`GC sampling`, `GC completed: removed=`). |
+| `ucm:posix_gc_cycle_removed_files` | Files removed by the GC check of the latest interval (`posix_gc_check_interval_sec`, default 30 s); 0 when no GC ran. Summed over the PP stage stores in the process **Not exported since in-instance GC was removed:** reclamation runs in the standalone `ucm-gc` process, which does not export metrics; read the same facts from its log (`GC sampling`, `GC completed: removed=`). |
 | `ucm:posix_hotness_pending_blocks` | Hotness backlog in blocks, summed over all Posix stores in the process: queued touches plus blocks in utime batches not yet finished, including batches held by timed-out workers; each store drops touches at 655360 |
 
 #### Histograms

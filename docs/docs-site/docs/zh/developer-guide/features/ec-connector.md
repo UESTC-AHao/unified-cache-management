@@ -62,7 +62,6 @@ ucm_ec_connector:
   ucm_connector_config:
     store_pipeline: "Cache|Posix"
     storage_backends: "/mnt/test"         # 冷层目录，按实际可写路径修改，冒号分隔可配置多个
-    posix_capacity_gb: 10240
     posix_io_engine: "psync"
     posix_data_trans_concurrency: 128
   encoder_cache_config:

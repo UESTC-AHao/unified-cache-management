@@ -119,9 +119,7 @@ def _load_hma_methods(names):
         ),
     }
     ucm_nodes = ast.parse(UCM_PATH.read_text(encoding="utf-8-sig")).body
-    store_helpers = [
-        n for n in ucm_nodes if getattr(n, "name", None) == "_get_store_gc_block_size"
-    ]
+    store_helpers = []
     if "get_num_new_matched_tokens" in names:
         direct = next(
             n for n in ucm_nodes if getattr(n, "name", None) == "UCMDirectConnector"
@@ -1198,7 +1196,6 @@ class UCMV41CompatibilityTest(unittest.TestCase):
         method.__globals__["UcmConnectorFactoryV1"] = types.SimpleNamespace(
             create_connector=lambda _name, config, _path: config
         )
-        published_sizes = []
         connector = types.SimpleNamespace(
             _role="worker",
             _base_store_config=lambda _suffix: (
@@ -1210,9 +1207,6 @@ class UCMV41CompatibilityTest(unittest.TestCase):
             _get_world_size=lambda: 1,
             _configure_numa_placement=lambda _config: None,
             _summarize_store_config=lambda config: config,
-            _publish_block_size=lambda size, store_suffix: published_sizes.append(
-                (size, store_suffix)
-            ),
             device_id=0,
             file_size={"FA": 4096},
             fa_group_ids=(0,),
@@ -1226,7 +1220,8 @@ class UCMV41CompatibilityTest(unittest.TestCase):
         self.assertEqual(config["tensor_size_list"], [576, 8])
         self.assertEqual(config["gpu_kv_buffer_addrs"], [8192])
         self.assertEqual(config["gpu_kv_buffer_sizes"], [65536])
-        self.assertEqual(published_sizes, [(4096, "fa")])
+        # Metrics count the size that lands on disk, which is the padded record.
+        self.assertEqual(connector.file_size["FA"], 4096)
 
     def test_wa_load_reserve_default_preserves_fa_and_explicit_configuration(self):
         method = _load_hma_methods({"_create_store"})["_create_store"]
@@ -1259,7 +1254,6 @@ class UCMV41CompatibilityTest(unittest.TestCase):
                     _configure_numa_placement=lambda _config: None,
                     _vllm_config=None,
                     _summarize_store_config=lambda config: config,
-                    _publish_block_size=lambda *_args, **_kwargs: None,
                     device_id=0,
                     file_size={label: shard_size},
                     fa_group_ids=(0,),

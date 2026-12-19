@@ -630,35 +630,19 @@ class ECConfigTest(unittest.TestCase):
                 self.assertFalse(self.create_store()["use_gdr"])
                 warning.assert_called_once()
 
-    def test_gc_owner_overrides_user_flag_and_passes_capacity_to_store(self):
+    def test_store_carries_no_in_instance_gc_settings(self):
+        # Reclamation moved to ucm-gc: no role gets a GC flag, and a scheduler
+        # store no longer needs a block size.
         for role in ec.ECConnectorRole:
             for dp_rank in (0, 1):
-                for capacity in (0, 10240):
-                    with self.subTest(role=role, dp_rank=dp_rank, capacity=capacity):
-                        self.vllm_config.parallel_config.data_parallel_rank = dp_rank
-                        owner = role == ec.ECConnectorRole.SCHEDULER and dp_rank == 0
-                        self.config["ucm_connector_config"].update(
-                            posix_gc_enable=not owner,
-                            posix_capacity_gb=capacity,
-                        )
-                        config = self.create_store(role)
-                        self.assertEqual(config["posix_gc_enable"], owner)
-                        self.assertEqual(config["posix_capacity_gb"], capacity)
-                        if owner:
-                            self.assertEqual(config["block_size"], 32768)
-                        elif role == ec.ECConnectorRole.SCHEDULER:
-                            self.assertNotIn("block_size", config)
-                        else:
-                            self.assertEqual(config["block_size"], 32768)
-
-    def test_yuanrong_posix_gc_uses_persisted_object_size(self):
-        self.config["ucm_connector_config"]["store_pipeline"] = "YuanRong|Posix"
-        with patch.object(ec_common.logger, "warning"):
-            unaligned_layout = self.layout({"chunk_bytes_kb": 30})
-        config = self.create_store(
-            ec.ECConnectorRole.SCHEDULER, layout=unaligned_layout
-        )
-        self.assertEqual(config["block_size"], 30 * 1024)
+                with self.subTest(role=role, dp_rank=dp_rank):
+                    self.vllm_config.parallel_config.data_parallel_rank = dp_rank
+                    config = self.create_store(role)
+                    self.assertNotIn("posix_gc_enable", config)
+                    if role == ec.ECConnectorRole.SCHEDULER:
+                        self.assertNotIn("block_size", config)
+                    else:
+                        self.assertEqual(config["block_size"], 32768)
 
     def test_store_namespace_handshake_generates_isolated_unique_id(self):
         def build_store(role):

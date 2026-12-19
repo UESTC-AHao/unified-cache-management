@@ -177,34 +177,40 @@ private:
         inConfig.GetNumber("data_dir_shard_bytes", config.dataDirShardBytes);
         inConfig.Get("posix_hotness_enable", config.posixHotnessEnable);
         inConfig.GetNumber("posix_hotness_concurrency", config.posixHotnessConcurrency);
-        inConfig.Get("posix_gc_enable", config.posixGcEnable);
-        inConfig.Get("posix_gc_recycle_percent", config.posixGcRecyclePercent);
-        inConfig.Get("posix_gc_precise_mode", config.posixGcPreciseMode);
-        inConfig.Get("posix_gc_candidate_extra_percent", config.posixGcCandidateExtraPercent);
-        inConfig.GetNumber("posix_gc_concurrency", config.posixGcConcurrency);
-        inConfig.GetNumber("posix_gc_check_interval_sec", config.posixGcCheckIntervalSec);
-        inConfig.GetNumber("posix_capacity_gb", config.posixCapacityGb);
-        inConfig.Get("posix_gc_trigger_threshold_ratio", config.posixGcTriggerThresholdRatio);
-        inConfig.GetNumber("posix_gc_max_recycle_count_per_shard",
-                           config.posixGcMaxRecycleCountPerShard);
-        inConfig.Get("posix_gc_shard_sample_ratio", config.posixGcShardSampleRatio);
-        inConfig.GetNumber("posix_gc_task_timeout_ms", config.posixGcTaskTimeoutMs);
-        inConfig.Get("posix_gc_cross_instance_lock", config.posixGcCrossInstanceLock);
-        inConfig.GetNumber("posix_gc_heartbeat_interval_sec", config.posixGcHeartbeatIntervalSec);
-        inConfig.GetNumber("posix_gc_stale_threshold_sec", config.posixGcStaleThresholdSec);
-        DeriveGcLeaseTimings(config);
+        WarnOnLegacyGcKeys(inConfig);
         return config;
     }
-    static void DeriveGcLeaseTimings(Config& config)
+    // GC no longer runs inside the store: it is the standalone ucm-gc daemon, which reads its
+    // policy from the command line and its block size from the .ucm_gc.meta this store publishes.
+    // The old keys are ignored rather than rejected, so an existing deployment keeps starting, but
+    // silently dropping a capacity budget would look like GC working when nothing reclaims.
+    static void WarnOnLegacyGcKeys(const Detail::Dictionary& inConfig)
     {
-        constexpr size_t kMinStaleSec = 60;
-        const auto interval = config.posixGcCheckIntervalSec;
-        if (config.posixGcHeartbeatIntervalSec == 0) {
-            config.posixGcHeartbeatIntervalSec = std::max<size_t>(1, interval / 4);
+        const char* const keys[] = {
+            "posix_gc_enable",
+            "posix_gc_recycle_percent",
+            "posix_gc_precise_mode",
+            "posix_gc_candidate_extra_percent",
+            "posix_gc_concurrency",
+            "posix_gc_check_interval_sec",
+            "posix_capacity_gb",
+            "posix_gc_trigger_threshold_ratio",
+            "posix_gc_max_recycle_count_per_shard",
+            "posix_gc_shard_sample_ratio",
+            "posix_gc_task_timeout_ms",
+            "posix_gc_cross_instance_lock",
+            "posix_gc_heartbeat_interval_sec",
+            "posix_gc_stale_threshold_sec",
+        };
+        std::vector<const char*> present;
+        for (const auto key : keys) {
+            if (inConfig.Contains(key)) { present.emplace_back(key); }
         }
-        if (config.posixGcStaleThresholdSec == 0) {
-            config.posixGcStaleThresholdSec = std::max(interval * 2, kMinStaleSec);
-        }
+        if (present.empty()) { return; }
+        UC_ERROR_UNLIMITED(
+            "Posix GC configuration {} is ignored: in-instance GC has been removed. Deploy the "
+            "standalone ucm-gc daemon against this backend, or capacity will never be reclaimed.",
+            fmt::join(present, ", "));
     }
     Status CheckConfig(const Config& config)
     {
@@ -229,60 +235,6 @@ private:
         for (const auto core : config.cpuAffinityCores) {
             if (core < 0 || core >= CPU_SETSIZE) {
                 return Status::InvalidParam("invalid cpu core({})", core);
-            }
-        }
-        if (config.posixGcEnable && config.posixCapacityGb > 0) {
-            if (config.posixGcRecyclePercent <= 0 || config.posixGcRecyclePercent > 1.0) {
-                return Status::InvalidParam("invalid gc recycle percent({})",
-                                            config.posixGcRecyclePercent);
-            }
-            if (config.posixGcPreciseMode) {
-                if (config.posixGcCandidateExtraPercent <= 0 ||
-                    config.posixGcCandidateExtraPercent >= 1.0) {
-                    return Status::InvalidParam("invalid gc candidate extra percent({})",
-                                                config.posixGcCandidateExtraPercent);
-                }
-                if (config.posixGcRecyclePercent + config.posixGcCandidateExtraPercent > 1.0) {
-                    return Status::InvalidParam(
-                        "gc recycle percent({}) plus candidate extra percent({}) must not exceed "
-                        "1.0",
-                        config.posixGcRecyclePercent, config.posixGcCandidateExtraPercent);
-                }
-            }
-            if (config.posixGcConcurrency == 0) {
-                return Status::InvalidParam("invalid gc concurrency({})",
-                                            config.posixGcConcurrency);
-            }
-            if (config.posixGcCheckIntervalSec == 0) {
-                return Status::InvalidParam("invalid gc check interval({})",
-                                            config.posixGcCheckIntervalSec);
-            }
-            if (config.posixGcTriggerThresholdRatio <= 0 ||
-                config.posixGcTriggerThresholdRatio > 1.0) {
-                return Status::InvalidParam("invalid gc trigger threshold ratio({})",
-                                            config.posixGcTriggerThresholdRatio);
-            }
-            if (config.posixGcMaxRecycleCountPerShard == 0) {
-                return Status::InvalidParam("invalid gc max recycle count per shard({})",
-                                            config.posixGcMaxRecycleCountPerShard);
-            }
-            if (config.posixGcShardSampleRatio <= 0 || config.posixGcShardSampleRatio > 1.0) {
-                return Status::InvalidParam("invalid gc shard sample ratio({})",
-                                            config.posixGcShardSampleRatio);
-            }
-            constexpr size_t kMinGcTaskTimeoutMs = 1000;
-            if (config.posixGcTaskTimeoutMs != 0 &&
-                config.posixGcTaskTimeoutMs < kMinGcTaskTimeoutMs) {
-                return Status::InvalidParam(
-                    "invalid gc task timeout({}ms), use 0 to disable or at least {}ms",
-                    config.posixGcTaskTimeoutMs, kMinGcTaskTimeoutMs);
-            }
-            if (config.posixGcCrossInstanceLock) {
-                if (config.posixGcStaleThresholdSec <= config.posixGcHeartbeatIntervalSec) {
-                    return Status::InvalidParam(
-                        "gc stale threshold({}s) must exceed heartbeat interval({}s)",
-                        config.posixGcStaleThresholdSec, config.posixGcHeartbeatIntervalSec);
-                }
             }
         }
         if (config.deviceId == -1) { return Status::OK(); }
@@ -334,30 +286,6 @@ private:
         UC_INFO("Set {}::HotnessTrackerEnable to {}.", ns,
                 config.deviceId == -1 || config.posixHotnessEnable);
         UC_INFO("Set {}::HotnessConcurrency to {}.", ns, config.posixHotnessConcurrency);
-        if (config.posixGcEnable) {
-            UC_INFO("Set {}::PosixGcHeartbeatIntervalSec to {}.", ns,
-                    config.posixGcHeartbeatIntervalSec);
-            UC_INFO("Set {}::PosixGcStaleThresholdSec to {}.", ns, config.posixGcStaleThresholdSec);
-        }
-        if (config.posixGcEnable && config.posixCapacityGb > 0) {
-            UC_INFO("Set {}::PosixGcEnable to {}.", ns, config.posixGcEnable);
-            UC_INFO("Set {}::PosixCapacityGb to {}.", ns, config.posixCapacityGb);
-            UC_INFO("Set {}::PosixGcRecyclePercent to {}.", ns, config.posixGcRecyclePercent);
-            UC_INFO("Set {}::PosixGcPreciseMode to {}.", ns, config.posixGcPreciseMode);
-            if (config.posixGcPreciseMode) {
-                UC_INFO("Set {}::PosixGcCandidateExtraPercent to {}.", ns,
-                        config.posixGcCandidateExtraPercent);
-            }
-            UC_INFO("Set {}::PosixGcConcurrency to {}.", ns, config.posixGcConcurrency);
-            UC_INFO("Set {}::PosixGcCheckIntervalSec to {}.", ns, config.posixGcCheckIntervalSec);
-            UC_INFO("Set {}::PosixGcTriggerThresholdRatio to {}.", ns,
-                    config.posixGcTriggerThresholdRatio);
-            UC_INFO("Set {}::PosixGcMaxRecycleCountPerShard to {}.", ns,
-                    config.posixGcMaxRecycleCountPerShard);
-            UC_INFO("Set {}::PosixGcShardSampleRatio to {}.", ns, config.posixGcShardSampleRatio);
-            UC_INFO("Set {}::PosixGcTaskTimeoutMs to {}.", ns, config.posixGcTaskTimeoutMs);
-            UC_INFO("Set {}::PosixGcCrossInstanceLock to {}.", ns, config.posixGcCrossInstanceLock);
-        }
     }
 };
 

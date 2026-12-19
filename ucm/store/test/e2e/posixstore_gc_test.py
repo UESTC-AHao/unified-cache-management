@@ -52,14 +52,6 @@ def setup(
     config["io_direct"] = io_direct
     config["device_id"] = 0 if worker else -1
 
-    # GC配置
-    config["posix_gc_enable"] = False if worker else True
-    config["posix_capacity_gb"] = 60
-    config["posix_gc_trigger_threshold_ratio"] = 0.7
-    config["posix_gc_recycle_percent"] = 0.1
-    config["posix_gc_concurrency"] = 16
-    config["posix_gc_check_interval_sec"] = 10
-
     return UcmConnectorFactoryV1.create_connector(class_name, config, module_path)
 
 

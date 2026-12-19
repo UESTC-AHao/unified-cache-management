@@ -224,7 +224,6 @@ def hla():
         "build_kv_hash_meta",
         "_get_sparse_c8_flags",
         "_get_store_io_sizes",
-        "_get_store_gc_block_size",
         "_record_counter",
     }
     connector_tree = ast.parse(connector_path.read_text(encoding="utf-8-sig"))
@@ -1541,8 +1540,6 @@ def test_cuda_blhnc_store_aligns_io_without_padding_copy_lengths(hla):
     connector._get_world_size = lambda: 1
     connector._configure_numa_placement = MagicMock()
     connector._set_default_shm_buffer_capacity = MagicMock()
-    connector._publish_block_size = MagicMock()
-    connector._gc_owner = False
     connector.unique_id = "test"
     connector.blocks_per_chunk = 1
     connector.device_id = 0
@@ -1561,7 +1558,8 @@ def test_cuda_blhnc_store_aligns_io_without_padding_copy_lengths(hla):
 
     assert config["tensor_size_list"] == [30_400_000]
     assert config["shard_size"] == config["block_size"] == 30_400_512
-    connector._publish_block_size.assert_called_once_with(30_400_512)
+    # The PP handshake reports the aligned size that lands on disk.
+    assert connector._store_block_size == 30_400_512
 
 
 @pytest.mark.parametrize("row_count", [2, 3])

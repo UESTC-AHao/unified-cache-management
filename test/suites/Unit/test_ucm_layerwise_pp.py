@@ -161,9 +161,7 @@ def _make_connector(
     world_size: int = 8,
     tp_size: int = 4,
     is_mla: bool = False,
-    gc_owner: bool = False,
     per_rank_gib: int = 16,
-    posix_gb: int = 0,
     store_name: str = "UcmPipelineStore",
     module_path: Optional[str] = None,
     storage_backends: Any = BACKEND,
@@ -172,7 +170,6 @@ def _make_connector(
         "store_pipeline": "Cache|Posix",
         "share_buffer_enable": True,
         "cache_rank_capacity_gb": per_rank_gib,
-        "posix_capacity_gb": posix_gb,
     }
     if storage_backends is not None:
         connector_config["storage_backends"] = storage_backends
@@ -195,7 +192,6 @@ def _make_connector(
     conn.tp_size = tp_size
     conn.is_mla = is_mla
     conn.unique_id = "engine"
-    conn._gc_owner = gc_owner
     conn.connector_configs = [entry]
     return conn
 
@@ -296,15 +292,13 @@ def test_stage_paths_supports_multiple_roots():
 
 def test_configure_pp_store_splits_budget_per_stage():
     cls, _, _ = _load_connector_class()
-    conn = _make_connector(cls, pp_size=2, world_size=8, tp_size=4, posix_gb=1024)
+    conn = _make_connector(cls, pp_size=2, world_size=8, tp_size=4)
     config = copy.deepcopy(conn.connector_configs[0]["ucm_connector_config"])
 
     conn._configure_pp_store(config, 1, 4, 4)
 
     # Each stage gets 16 GiB for each of its four local workers.
     assert config["cache_buffer_capacity_gb"] == 64
-    # Disk capacity is split across all PP stages, not just the local ones.
-    assert config["posix_capacity_gb"] == 512
     assert config["storage_backends"] == [f"{BACKEND}/pp_1_l4-4"]
     assert config["local_rank_size"] == 4
 
@@ -414,15 +408,6 @@ def test_configure_pp_store_rejects_zero_buffer_capacity():
 
     with pytest.raises(ValueError, match="cache_rank_capacity_gb must be an integer"):
         conn._configure_pp_store(config, 0, 0, 4)
-
-
-def test_configure_pp_store_rejects_zero_posix_capacity():
-    cls, _, _ = _load_connector_class()
-    conn = _make_connector(cls, pp_size=4, posix_gb=3)
-    config = copy.deepcopy(conn.connector_configs[0]["ucm_connector_config"])
-
-    with pytest.raises(ValueError, match="posix_capacity_gb=3 is too small"):
-        conn._configure_pp_store(config, 0, 0, 3)
 
 
 def test_configure_pp_store_requires_storage_backends():

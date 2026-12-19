@@ -21,7 +21,6 @@ USAGE EXAMPLE:
                     "ucm_connector_config": {
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ["/tmp/ucm_cache"],
-                        "posix_capacity_gb": 0,
                     },
                 }
             ]
@@ -76,7 +75,6 @@ class VLLMServerManager:
                         "ucm_connector_config": {
                             "store_pipeline": "Cache|Posix",
                             "storage_backends": ["/tmp/ucm_cache"],
-                            "posix_capacity_gb": 0,
                         },
                     }
                 ]
@@ -115,8 +113,7 @@ class VLLMServerManager:
                 - ucm_connectors: List of connector configurations
                   Example: [{"ucm_connector_name": "UcmPipelineStore",
                              "ucm_connector_config": {"store_pipeline": "Cache|Posix",
-                                                      "storage_backends": ["/tmp/ucm_cache"],
-                                                      "posix_capacity_gb": 0}}]
+                                                      "storage_backends": ["/tmp/ucm_cache"]}}]
             enable_prefix_caching: Whether to enable vLLM prefix caching (HBM cache)
             max_model_len: Maximum model context length
             max_num_batched_tokens: Maximum number of batched tokens (default: 2047)

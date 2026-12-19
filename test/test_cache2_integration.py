@@ -324,56 +324,29 @@ def test_cache_capacity_logs_worker_identity_and_domain_budget(
         cache_config.logger.info.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "role,dp_index,owner",
-    [("scheduler", 0, True), ("scheduler", 3, False), ("worker", 0, False)],
-)
-def test_posix_gc_owner_uses_original_dp_index(role, dp_index, owner):
-    path = ROOT / "ucm/integration/vllm/ucm_connector.py"
-    method = next(
-        node
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef) and node.name == "_gc_owner"
-    )
-    namespace = {
-        "KVConnectorRole": NS(SCHEDULER="scheduler"),
-        "cache_dp_index": cache_config.cache_dp_index,
-    }
-    exec(
-        compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"),
-        namespace,
-    )
-    connector = NS(
-        _role=role,
-        _vllm_config=NS(
-            parallel_config=NS(data_parallel_rank=0, data_parallel_index=dp_index)
-        ),
-    )
-    assert namespace["_gc_owner"].fget(connector) is owner
-
+def test_fawa_store_config_carries_no_in_instance_gc_settings():
+    # Reclamation moved to the standalone ucm-gc daemon, so neither FA/WA store
+    # may be handed a GC flag or a share of a disk budget.
     path = ROOT / "ucm/integration/vllm/hma_connector.py"
     method = next(
         node
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.FunctionDef) and node.name == "_base_store_config"
     )
-    namespace.update(copy=copy, Optional=Optional)
+    namespace = {"copy": copy, "Optional": Optional}
     exec(
         compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"),
         namespace,
     )
     hma = type(
-        "HMAConnector",
-        (),
-        {
-            "_gc_owner": namespace["_gc_owner"],
-            "_base_store_config": namespace["_base_store_config"],
-        },
+        "HMAConnector", (), {"_base_store_config": namespace["_base_store_config"]}
     )()
     hma.__dict__.update(
-        vars(connector),
         connector_configs=[
-            {"ucm_connector_name": "UcmPipelineStore", "ucm_connector_config": {}}
+            {
+                "ucm_connector_name": "UcmPipelineStore",
+                "ucm_connector_config": {"posix_capacity_gb": 100},
+            }
         ],
         is_mla=False,
         unique_id="test",
@@ -381,7 +354,9 @@ def test_posix_gc_owner_uses_original_dp_index(role, dp_index, owner):
     )
     for store in ("fa", "wa"):
         _, _, config = hma._base_store_config(store)
-        assert config["posix_gc_enable"] is owner
+        assert "posix_gc_enable" not in config
+        # Passed through untouched: the store logs it as a removed key.
+        assert config["posix_capacity_gb"] == 100
 
 
 @pytest.mark.parametrize("world,local,count", [(8, 8, 8), (16, 8, 8), (8, 16, 8)])
@@ -616,13 +591,11 @@ def test_ec_store_configures_capacity_and_local_geometry(
         "UcmKVStoreBaseV1": object,
         "ECConnectorRole": roles,
         "UcmConnectorFactoryV1": NS(create_connector=factory),
-        "cache_dp_index": cache_config.cache_dp_index,
         "cache_rank_count": cache_config.cache_rank_count,
         "configure_cache_capacity": cache_config.configure_cache_capacity,
         "configure_cache_numa": cache_config.configure_cache_numa,
         "create_device": lambda: device,
         "_get_store_io_sizes": lambda shard, block: (shard, block),
-        "_get_store_gc_block_size": lambda _pipeline, _sizes, _shard, block: block,
         "_scheduler_read_unique_id": lambda prefix: "engine",
         "_worker_generate_unique_id": lambda prefix: "engine",
         "logger": Mock(),
@@ -651,10 +624,11 @@ def test_ec_store_configures_capacity_and_local_geometry(
     assert config["cache_buffer_capacity_gb"] == expected
     assert cache_config.logger.info.called is worker
     assert config["local_rank_size"] == 4
-    gc_owner = not worker and dp_index == 0
-    assert config["posix_gc_enable"] is gc_owner
+    assert "posix_gc_enable" not in config
     assert config["unique_id"] == "engine.ec.dp0"
-    assert config.get("block_size") == (4096 if worker or gc_owner else None)
+    # Only workers transfer data; reclamation lives in ucm-gc, so a scheduler
+    # store no longer needs a block size at all.
+    assert config.get("block_size") == (4096 if worker else None)
     if worker:
         assert config["cache_detected_numa_node"] == 6
         assert config["tensor_size_list"] == [4096]

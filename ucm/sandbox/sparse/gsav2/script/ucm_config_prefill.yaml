@@ -14,7 +14,7 @@ ucm_connectors:
     ucm_connector_config:
       store_pipeline: "Cache|Posix"
       storage_backends: "/mnt/test"
-      posix_capacity_gb: 1536
+      # Disk reclamation is the standalone ucm-gc daemon, not a store option anymore.
   
 
 enable_event_sync: true

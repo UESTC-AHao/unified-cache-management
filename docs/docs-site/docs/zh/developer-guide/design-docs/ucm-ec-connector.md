@@ -58,7 +58,6 @@ flowchart LR
 | `role` | `SCHEDULER` / `WORKER`（vLLM 传入） | Scheduler 不创建设备与传输句柄（`device_id=-1`）；Worker 解析当前设备与传输设备（CUDA / NPU） |
 | `is_producer` / `is_consumer` | 来自 `ec_transfer_config.ec_role`（`ec_producer` / `ec_consumer` / `ec_both`） | Producer 执行 save 路径及 EPD `request_finished()` 元数据/宽度发布；Consumer 执行 lookup、EPD 准入与 load 路径 |
 | `is_save_rank` | 仅 Worker 判定：`pp_first && tp_rank==0 && pcp_rank==0` | 同一 DP 域内唯一执行 `dump_data` 的写 rank，避免 TP/PCP 多 rank 重复落盘；所有参与 rank 各自执行 `load_data` |
-| `gc_owner` | `role == SCHEDULER && dp_rank == 0` | 唯一持有 `posix_gc_enable=True` 的进程，保证 Posix GC 容量统计与清理不发生多进程竞争 |
 
 ---
 
@@ -74,7 +73,6 @@ ucm_ec_connector:
   ucm_connector_config:
     store_pipeline: "Cache|Posix"
     storage_backends: "/mnt/test"
-    posix_capacity_gb: 10240
     posix_io_engine: "psync"
     posix_data_trans_concurrency: 128
     cache_rank_capacity_gb: 3
@@ -211,7 +209,7 @@ num_chunks                 = num_full_chunks + (1 if tail_bytes else 0)
 - **Worker 单步保存去重**：`ECWorker.save_caches()` 与 `start_save_caches()` 在**全部 Producer 模式**（非 EPD 与 EPD）下共享 `_step_saved_ids`，同一 step 内重复触发同一 `mm_hash` 时跳过并递增 `ec_save_dedup_skipped_total`；提交失败不写入集合以允许同 step 重试；step 末 `get_finished()` 排空后清空，跨 step 允许再次提交。
 - **StoreV1 组装（`create_ucm_ec_store`）**：
   - `tensor_size_list = [layout.chunk_bytes]`，经 `_get_store_io_sizes(chunk_bytes, chunk_bytes)` 做 4096 字节对齐得到 `shard_size` / `block_size`；
-  - `gc_block_size` 经 `_get_store_gc_block_size()` 推导（`YuanRong|Posix` 使用原始 `chunk_bytes`，其余使用对齐后的 `block_size`），仅 `gc_owner`（DP0 Scheduler）开启 `posix_gc_enable=True`；
+  - 不设置任何 GC 参数：容量回收由独立的 `ucm-gc` 守护进程承担，它从 worker 侧 Posix store 发布的 `.ucm_gc.meta` 读取落盘文件大小，scheduler 不再需要 block size；
   - 注入 `share_buffer_enable=True`、`use_gdr=False`、`local_rank_size = cache_rank_count(parallel_config)`、NUMA 亲和性及按单卡预算乘以本机 EC worker 数计算的容量，浅拷贝不修改用户 YAML。
 
 ---

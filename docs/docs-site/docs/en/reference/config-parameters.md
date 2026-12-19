@@ -109,23 +109,38 @@ When the legacy YAML key `cache_buffer_capacity_gb` is present, both vLLM and SG
 - **vLLM**: A store's local budget is its per-rank budget multiplied by its local worker count across built-in and external DP, Dense and MoE. Workers in a DP replica share their local Cache domain; with PP, each stage gets the capacity of its own local workers. FA and WA share each worker's budget, with FA receiving the extra GiB for odd values (for example, 15 GiB per rank gives FA 8 GiB and WA 7 GiB).
 - **SGLang Direct Linker**: The shared domain budget is `B = per_rank × N` (`N` is the local rank count when `rank_replicated=true`, otherwise `1`). Across a worker's `store_group`s, each group first receives its minimum GiB derived from single-layer shard bytes and Cache2's slot requirements (sum `M`). If `B < M`, startup raises `ValueError` before creating any store and reports the minimum required `ceil(M / N)` GiB/rank. The remaining `B - M` GiB is distributed proportionally by `capacity_pages × page_block_bytes` with largest-remainder tie-breaking by group name. SGLang HiCache, pure `Posix`, and custom backends are unaffected.
 
-## Posix capacity reclamation
+## Posix capacity reclamation (ucm-gc)
 
-With vLLM `UCMConnector`, set `posix_capacity_gb` explicitly for `Cache|Posix` and `Posix`. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity.
+Reclamation no longer runs inside inference instances. The standalone `ucm-gc` daemon does it, so it can be started, stopped and retuned without restarting any instance. An instance's only remaining GC duty is to publish `block_size` and the directory sharding width to `.ucm_gc.meta` in its backend directory when the Posix store initializes; `ucm-gc` reads that file.
 
-Capacity settings do not reserve filesystem space. Coordinate GC ownership for shared namespaces instead of letting independent instances reclaim against separate budgets.
+The `posix_capacity_gb` and `posix_gc_*` keys have been removed from `ucm_connector_config`. If a config still carries them, the store logs one ERROR at startup and ignores them — nothing reclaims capacity in that state, so deploy `ucm-gc` instead.
 
-| Parameter | Required | Type | Value Range | Description |
+Capacity settings do not reserve filesystem space. For remote storage, we recommend dedicating the filesystem to UCM KV cache and passing its full usable capacity as `--capacity-gb`.
+
+`ucm-gc` is configured entirely on the command line; there is no config file. Unknown options, repeated options and invalid values all fail at startup, naming the offending option.
+
+| Option | Required | Type | Value Range | Description |
 | --- | --- | --- | --- | --- |
-| `posix_capacity_gb` | Required for the vLLM pipelines above | int | `0` disables capacity-based GC. | Maximum filesystem capacity available to UCM in GiB. GC starts when estimated KV cache usage reaches `posix_capacity_gb * posix_gc_trigger_threshold_ratio` (70% of the configured capacity by default). In multi-instance deployments sharing the same filesystem, only one instance should enable GC. With pipeline parallelism, the value is divided by `pipeline_parallel_size` because each stage owns a separate directory, and a positive value that would round down to 0 is rejected at startup. |
-| `posix_gc_trigger_threshold_ratio` | Conditional | float | Default: `0.7`, 0~1. Not set when `posix_capacity_gb` is not configured | GC trigger threshold ratio. Used with `posix_capacity_gb`. |
-| `posix_gc_recycle_percent` | Optional | float | Default: `0.1`, 0~1. Not set when `posix_capacity_gb` is not configured | Ratio of current capacity deleted per GC round. |
-| `posix_gc_max_recycle_count_per_shard` | Optional | int | Default: `50000`, >0. Not recommended to modify. Not set when `posix_capacity_gb` is not configured | Max file deletion count per directory per GC round. |
-| `posix_gc_shard_sample_ratio` | Optional | float | Default: `0.1`, 0~1. Not set when `posix_capacity_gb` is not configured | Sample 10% directories to estimate total capacity. |
-| `posix_gc_check_interval_sec` | Optional | int | Default: `30`, >0. Not set when `posix_capacity_gb` is not configured | GC sampling and trigger interval. |
-| `posix_gc_concurrency` | Optional | int | Default: `16`, >0. Not set when `posix_capacity_gb` is not configured | GC thread pool worker count. |
-| `posix_gc_task_timeout_ms` | Optional | int | Default: `300000`, >0. Not set when `posix_capacity_gb` is not configured | Single directory task timeout watchdog. `0` = disabled. |
-| `posix_gc_precise_mode` | Optional | bool | Default: `true`. Not set when `posix_capacity_gb` is not configured | `true`: precise mode (global coldest); `false`: performance mode (per-directory coldest). |
+| `--backend` | Required | path | This directory or an immediate subdirectory must hold `.ucm_gc.meta` | Backend root. Usually the parent of `fawa_fa`/`fawa_wa`, PP stage directories and the like; the daemon discovers those subdirectories and splits the budget evenly across them. |
+| `--capacity-gb` | Required | int | >0, and at least the number of targets | Maximum filesystem capacity available to UCM in GiB, split evenly across the discovered targets. Reclamation starts when estimated KV cache usage reaches `--capacity-gb × --threshold`. |
+| `--threshold` | Optional | float | Default `0.7`, in (0, 1] | Trigger reclamation at this fraction of capacity. |
+| `--check-interval` | Optional | int | Default `30`, >0 | Seconds between checks. |
+| `--recycle-percent` | Optional | float | Default `0.1`, in (0, 1] | Fraction of capacity reclaimed per round. |
+| `--precise-mode` | Optional | bool | Default `true` | `true`: globally coldest victims; `false`: per-directory coldest, which is cheaper but less accurate. |
+| `--candidate-extra-percent` | Optional | float | Default `0.1`, in (0, 1); with `--recycle-percent` must not exceed 1.0 | Extra candidates collected in precise mode. |
+| `--concurrency` | Optional | int | Default `16`, >0 | Worker threads per target. |
+| `--max-recycle-per-shard` | Optional | int | Default `50000`, >0 | Deletion cap per directory per round. |
+| `--shard-sample-ratio` | Optional | float | Default `0.1`, in (0, 1] | Fraction of directories sampled to estimate usage. |
+| `--task-timeout-ms` | Optional | int | Default `300000`; `0` or >=1000 | Per-directory task timeout watchdog; `0` disables it. Under a second it fires on healthy scans. |
+| `--block-size` | Optional | int | >0 | Overrides the published file size; for recovery only. A value that disagrees with the files on disk scales every capacity threshold. |
+| `--data-dir-shard-bytes` | Optional | int | 0~5 | Overrides the published directory sharding width; for recovery only. |
+| `--io-direct` | Optional | bool | Default `false` | O_DIRECT for the startup health probe. GC performs no data I/O, so this stays off by default rather than turning an unsupported filesystem into a startup failure. |
+| `--log-dir` | Optional | path | Default `./log` | Log directory. |
+| `--log-max-files` | Optional | int | Default `3`, >0 | Rotated log files to keep. |
+| `--log-max-size-mb` | Optional | int | Default `64`, >0 | Size of one log file in MiB. |
+| `--help` / `--version` | Optional | flag | — | Print usage or version and exit. |
+
+One GC service per directory: a second `ucm-gc` is refused, and the error names the holder's host and pid plus how long until a dead holder's claim expires. Ctrl+C and SIGTERM release the claim and exit at once, so a restart can follow immediately. After SIGKILL or power loss no manual cleanup is needed — the registration expires on its own.
 
 ## Pipeline health checks
 
