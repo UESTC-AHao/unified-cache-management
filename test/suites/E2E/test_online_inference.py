@@ -23,7 +23,6 @@ from common.path_utils import get_path_relative_to_test_root, get_path_to_model
 
 os.environ["ENABLE_UCM_PATCH"] = "1"
 
-
 class TestBasicOnlineInference:
     """Test basic online inference functionality."""
 
@@ -61,7 +60,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": cache_rank_capacity_gb,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -140,7 +138,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 32,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -220,7 +217,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 16,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],
@@ -286,7 +282,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 16,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],

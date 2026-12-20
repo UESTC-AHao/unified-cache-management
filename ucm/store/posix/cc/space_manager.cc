@@ -24,32 +24,22 @@
 #include "space_manager.h"
 #include <algorithm>
 #include <atomic>
+#include "gc_meta.h"
 #include "logger/logger.h"
-#include "metrics_api.h"
 #include "posix_file.h"
 
 namespace UC::PosixStore {
-
 Status SpaceManager::Setup(const Config& config)
 {
     hotnessTrackerEnable_ = config.deviceId == -1 || config.posixHotnessEnable;
-    gcEnable_ = config.posixGcEnable && config.posixCapacityGb > 0;
-    UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 0.0);
     auto s = layout_.Setup(config);
     if (s.Failure()) [[unlikely]] { return s; }
     s = backendMgr_.Setup(config, &layout_);
     if (s.Failure()) { return s; }
-    if (config.posixGcEnable) {
-        s = gcConfigGuard_.Setup(config, &backendMgr_);
-        if (s.Failure()) [[unlikely]] { return s; }
-    }
+    GcMeta::Publish(config, backendMgr_.Backends());
     if (hotnessTrackerEnable_) {
         s = hotnessTracker_.Setup(&layout_, &backendMgr_,
                                   static_cast<size_t>(config.posixHotnessConcurrency));
-        if (s.Failure()) [[unlikely]] { return s; }
-    }
-    if (gcEnable_) {
-        s = gcMgr_.Setup(&layout_, &backendMgr_, config);
         if (s.Failure()) [[unlikely]] { return s; }
     }
     auto prefixSuccess =

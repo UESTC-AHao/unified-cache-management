@@ -138,7 +138,6 @@ ucm_connectors:
       storage_backends: "/mnt/test"
       io_direct: true
       posix_io_engine: "aio"
-      posix_capacity_gb:  # Fill in before starting vLLM
 enable_event_sync: true
 use_layerwise: true
 enable_record_traces: false
@@ -153,7 +152,6 @@ persist_token_threshold: 0
 * **ucm_connector_name**: Specifies the UcmPipelineStore UCM connector.
 * **store_pipeline: "Cache|Posix"**: Specifies a pipeline chained from a Cache store and a Posix store.
 * **storage_backends**: The directory used to store KV blocks. It can be a local path or an NFS mount path. In theory, the cache capacity upper bound is determined by the available space of the storage directory. ⚠️ **Please replace "/mnt/test" with your actual storage directory.**
-* **posix_capacity_gb** sets the maximum filesystem capacity available to UCM in GiB. By default, garbage collection starts when estimated KV cache usage reaches 70% of that capacity. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity. Set `0` to disable capacity-based GC.
 
 ##### Optional Parameters
 

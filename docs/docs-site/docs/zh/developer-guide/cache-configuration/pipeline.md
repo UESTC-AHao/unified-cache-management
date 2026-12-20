@@ -19,7 +19,6 @@ ucm_connectors:
         enabled: true
       storage_backends: "/mnt/ucm-cache"
       io_direct: false
-      posix_capacity_gb:  # 填写存储容量，单位为 GiB
       use_gdr: false
 enable_event_sync: true
 use_layerwise: true
@@ -40,9 +39,9 @@ vLLM 按每 rank 容量和本机 store 域的 worker 数计算 Cache2 预算。�
 
 ## 存储容量与健康检查
 
-启动 vLLM 前，将 `posix_capacity_gb` 设为 UCM 可使用的最大文件系统容量，单位为 GiB。默认在 KV cache 估算用量达到配置容量的 70% 时开始回收。远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写。
+磁盘容量回收由独立的 `ucm-gc` 守护进程承担，不再是 store 配置项。启动 `ucm-gc` 时用 `--capacity-gb` 指定 UCM 可使用的最大文件系统容量，单位为 GiB；默认在 KV cache 估算用量达到该容量的 70% 时开始回收。远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写。参数见[配置参考](../../reference/config-parameters.md)的「Posix 容量回收（ucm-gc）」。
 
-`posix_capacity_gb: 0` 表示不启用基于容量的垃圾回收。正数值提供容量预算，但不会预留文件系统空间。vLLM Connector 将 Posix GC 交给 DP0 scheduler。多个推理实例共用目录时，需要统计它们共同写入的数据；没有验证其他回收归属方案之前，应保留 Posix 的协调设置。
+容量预算不会预留文件系统空间。多个推理实例共用目录时，`--capacity-gb` 需按它们共同写入的数据规划；一个目录只由一个 `ucm-gc` 负责，第二个会拒绝启动。配置里仍保留 `posix_capacity_gb` 或 `posix_gc_*` 时，store 启动会打印一条 ERROR 列出被忽略的键。
 
 管线健康检查默认开启，检查间隔为 10 秒、超时为 3 秒、窗口为 8 个样本、失败阈值为 2。Posix 探针实际执行写入、读取、比较和删除。探针成功说明文件系统健康，只有请求级命中和完成的加载才能说明 KV 被复用。详见[健康指标](../../user-guide/observability/health-metrics.md)。
 

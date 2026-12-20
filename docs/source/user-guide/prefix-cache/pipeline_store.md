@@ -64,7 +64,7 @@ You may directly edit the example file at:
 
 `unified-cache-management/examples/ucm_config_example.yaml`
 
-Set `posix_capacity_gb` to the maximum filesystem capacity available to UCM, in GiB, before starting vLLM. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity.
+Disk reclamation is the standalone `ucm-gc` daemon, not a store option: start it against the backend with `--capacity-gb` set to the maximum filesystem capacity available to UCM, in GiB. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity.
 
 ```yaml
 ucm_connectors:
@@ -75,7 +75,6 @@ ucm_connectors:
         enabled: true
       storage_backends: "/mnt/test"
       io_direct: false
-      posix_capacity_gb:  # Fill in before starting vLLM
       use_gdr: false
 enable_event_sync: true
 use_layerwise: true
@@ -120,7 +119,6 @@ Parameters inside `ucm_connector_config`:
   Cache2 host budget in GiB per vLLM worker. KV defaults to 10 on A3, 50 on A5, and 20 on A2, CUDA and other devices. EC defaults to 3 on all devices.
   The store receives this value multiplied by its local worker count.
 
-* **posix_capacity_gb** is required with `Cache|Posix` or `Posix` in vLLM `UCMConnector`. By default, garbage collection starts when estimated KV cache usage reaches 70% of the configured capacity. Set `0` to disable capacity-based GC.
 
 * **posix_io_engine** *(optional, default: "psync")*  
   I/O engine type for the Posix Store. Supported values: `"psync"` (pread/pwrite), `"aio"` (libaio).
@@ -210,7 +208,6 @@ ucm_connectors:
         enabled: true
       storage_backends: "/mnt/test"
       io_direct: false
-      posix_capacity_gb:  # Fill in before starting vLLM
       use_gdr: false
 enable_event_sync: true
 use_layerwise: true

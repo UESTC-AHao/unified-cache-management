@@ -46,7 +46,6 @@ from vllm.v1.request import RequestStatus
 
 import ucm.integration.vllm.request_hasher as request_hasher_module
 from ucm.integration.vllm.cache_config import (
-    cache_dp_index,
     cache_rank_count,
     cache_stage_rank_count,
     configure_cache_capacity,
@@ -98,11 +97,9 @@ from ucm.sparse.state import has_ucm_sparse
 
 logger = init_logger(__name__)
 
-
 def _has_layer_component(layer_name: str, components: set[str]) -> bool:
     """Match complete path components, ignoring case and avoiding substrings."""
     return not components.isdisjoint(layer_name.lower().split("."))
-
 
 def _apply_cuda_indexer_io_config(
     launch_config: dict, kv_cache_config, vllm_config=None
@@ -136,7 +133,6 @@ def _apply_cuda_indexer_io_config(
         "disabling use_layerwise."
     )
 
-
 def _get_sparse_c8_flags(vllm_config: "VllmConfig") -> tuple[bool, bool]:
     """Resolve cache quantization independently of weight quantization.
 
@@ -154,7 +150,6 @@ def _get_sparse_c8_flags(vllm_config: "VllmConfig") -> tuple[bool, bool]:
         "fp8",
     ) or bool(additional_config.get("enable_sparse_li_c8", False))
     return sfa_c8, li_c8
-
 
 def build_kv_hash_meta(vllm_config: "VllmConfig", rank_id: int) -> str:
     """Build the KV namespace with DCP and layout compatibility isolation."""
@@ -203,7 +198,6 @@ def build_kv_hash_meta(vllm_config: "VllmConfig", rank_id: int) -> str:
         f"{kv_dtype}{spec_info}{sparse_c8_info}{dcp_info}{layout_info}{transfer_info}"
     )
 
-
 def _has_shared_indexer_layers(vllm_config: "VllmConfig") -> bool:
     model_config = getattr(vllm_config, "model_config", None)
     configs = (
@@ -220,7 +214,6 @@ def _has_shared_indexer_layers(vllm_config: "VllmConfig") -> bool:
             return True
     return False
 
-
 def _is_minimax_m3(vllm_config: "VllmConfig") -> bool:
     model_config = getattr(vllm_config, "model_config", None)
     configs = (
@@ -234,10 +227,8 @@ def _is_minimax_m3(vllm_config: "VllmConfig") -> bool:
             return True
     return False
 
-
 def _short_list(values: list[int], limit: int = 12) -> list[int]:
     return values[:limit]
-
 
 def _get_store_io_sizes(
     logical_shard_size: int,
@@ -264,31 +255,6 @@ def _get_store_io_sizes(
     physical_shard_size = (logical_shard_size + alignment - 1) // alignment * alignment
     return physical_shard_size, physical_shard_size * shard_count
 
-
-def _get_store_gc_block_size(
-    store_pipeline: str,
-    tensor_size_list: list[int],
-    store_shard_size: int,
-    store_block_size: int,
-) -> int:
-    """Return the persisted file size used by scheduler-side Posix GC."""
-    if store_pipeline != "YuanRong|Posix":
-        return store_block_size
-    shard_count, remainder = divmod(store_block_size, store_shard_size)
-    if remainder:
-        raise ValueError(
-            "Store block_size must be divisible by shard_size, "
-            f"got shard_size={store_shard_size}, block_size={store_block_size}."
-        )
-    object_size = sum(int(size) for size in tensor_size_list)
-    if object_size <= 0:
-        raise ValueError("tensor_size_list is required for YuanRong|Posix")
-    return object_size * shard_count
-
-
-_SHM_DIR = "/dev/shm"
-
-
 def _drop_null_vllm_blocks(
     ucm_block_ids: list[bytes],
     vllm_block_ids: list[int],
@@ -314,10 +280,8 @@ def _drop_null_vllm_blocks(
         )
     return filtered_ucm_block_ids, filtered_vllm_block_ids
 
-
 def _record_counter(name: str, value: float = 1.0) -> None:
     ucmmetrics.update_stats({name: value})
-
 
 def _record_connector_interface_duration(func):
     metric_name = f"connector_{func.__name__}_duration_ms"
@@ -333,13 +297,11 @@ def _record_connector_interface_duration(func):
 
     return wrapper
 
-
 def _use_ucm_connector_cpu_affinity() -> bool:
     return (
         os.getenv("VLLM_CPU_AFFINITY") == "1"
         and getattr(current_platform, "device_type", None) != "npu"
     )
-
 
 def _worker_generate_unique_id(prefix: str = "ucm") -> str:
     """Worker-side: broadcast a uuid and write to a per-instance file.
@@ -367,7 +329,6 @@ def _worker_generate_unique_id(prefix: str = "ucm") -> str:
     os.replace(tmp, path)
     return uid
 
-
 def _scheduler_read_unique_id(prefix: str = "ucm") -> str:
     """Scheduler-side: read the uuid from the per-instance file."""
     for pid in (os.getpid(), os.getppid()):
@@ -383,68 +344,6 @@ def _scheduler_read_unique_id(prefix: str = "ucm") -> str:
         "scheduler-side UCM initialization failed: unique_id file not found"
     )
 
-
-def _worker_publish_block_size(
-    block_size: int,
-    dp_rank: int,
-    store_suffix: str = "",
-) -> None:
-    if dp_rank != 0 or get_world_group().rank_in_group != 0:
-        return
-
-    now = time.time()
-    for stale in glob.glob(os.path.join(_SHM_DIR, "ucm_blocksize_*")):
-        try:
-            if now - os.path.getmtime(stale) > 600:
-                os.remove(stale)
-        except OSError:
-            pass
-
-    suffix_part = f"_{store_suffix}" if store_suffix else ""
-    path = os.path.join(_SHM_DIR, f"ucm_blocksize_{os.getppid()}{suffix_part}")
-    tmp = f"{path}.tmp.{os.getpid()}"
-    with open(tmp, "w") as f:
-        f.write(str(int(block_size)))
-    os.replace(tmp, path)
-    logger.info(
-        f"Published store block_size {block_size} to {path} "
-        f"(pid={os.getpid()}, ppid={os.getppid()})."
-    )
-
-
-def _scheduler_read_block_size(store_suffix: str = "") -> int | None:
-    suffix_part = f"_{store_suffix}" if store_suffix else ""
-    paths = [
-        os.path.join(_SHM_DIR, f"ucm_blocksize_{pid}{suffix_part}")
-        for pid in (os.getpid(), os.getppid())
-    ]
-    for path in paths:
-        try:
-            with open(path) as f:
-                content = f.read().strip()
-        except (FileNotFoundError, OSError):
-            continue
-        try:
-            block_size = int(content)
-        except ValueError:
-            logger.warning(
-                f"block_size file {path} holds a non-integer value {content!r}."
-            )
-            return None
-        if block_size <= 0:
-            logger.warning(
-                f"block_size file {path} holds a non-positive value {block_size}."
-            )
-            return None
-        logger.info(
-            f"Read worker-published store block_size {block_size} from {path} "
-            f"(pid={os.getpid()}, ppid={os.getppid()})."
-        )
-        return block_size
-    logger.warning(f"block_size file not found (looked for {' and '.join(paths)}).")
-    return None
-
-
 @dataclass
 class RequestMeta:
     ucm_block_ids: list[bytes] = field(default_factory=list)
@@ -454,7 +353,6 @@ class RequestMeta:
     num_token_ids: int = 0
     vllm_block_ids: list[int] = field(default_factory=list)
     token_processed: int = 0
-
 
 @dataclass
 class RequestDispatchMeta:
@@ -467,7 +365,6 @@ class RequestDispatchMeta:
     # positional constructor semantics for connector-specific subclasses.
     load_async: bool = field(default=False, kw_only=True)
 
-
 @dataclass(frozen=True)
 class KVCacheTensorInfo:
     ptr: int
@@ -476,7 +373,6 @@ class KVCacheTensorInfo:
     block_stride: int
     physical_blocks: int
 
-
 @dataclass(frozen=True)
 class SharedIndexerLayerInfo:
     layer_id: int
@@ -484,14 +380,12 @@ class SharedIndexerLayerInfo:
     indexer: Optional[KVCacheTensorInfo]
     scale: Optional[KVCacheTensorInfo]
 
-
 @dataclass(frozen=True)
 class KVCacheSegment:
     ptr: int
     copy_size: int
     block_stride: int
     buffer_size: int
-
 
 class KVCacheLayout:
     def __init__(
@@ -780,7 +674,6 @@ class KVCacheLayout:
     def block_size(self) -> int:
         # Registered tensors include only this worker's layers, including MTP.
         return int(self.tensor_size_lists.sum())
-
 
 class SharedIndexerKVCacheLayout(KVCacheLayout):
     """Layerwise layout for checkpoint-level shared Indexer models.
@@ -1329,7 +1222,6 @@ class SharedIndexerKVCacheLayout(KVCacheLayout):
             f"layer_types={[self._layer_type(layer) for layer in layers]}"
         )
 
-
 class MiniMaxM3KVCacheLayout(KVCacheLayout):
     """Describe the MiniMax M3 KV cache exposed to UCM.
 
@@ -1621,12 +1513,10 @@ class MiniMaxM3KVCacheLayout(KVCacheLayout):
             len(layers),
         )
 
-
 @dataclass
 class UCMConnectorMetadata(KVConnectorMetadata):
     request_meta: dict[str, RequestDispatchMeta] = field(default_factory=dict)
     preempted_req_ids: set[str] = field(default_factory=set)
-
 
 @dataclass
 class PendingDumpTask:
@@ -1635,7 +1525,6 @@ class PendingDumpTask:
     event_handle: int = 0
     wait_for_save_start_ms: float = 0.0
 
-
 @dataclass
 class PendingLoadTask:
     task: Task
@@ -1643,7 +1532,6 @@ class PendingLoadTask:
     vllm_block_ids: list[int]
     submitted_at: float
     event_handle: int = 0
-
 
 @dataclass
 class UCMWorkerMetadata(KVConnectorWorkerMetadata):
@@ -1697,7 +1585,6 @@ class UCMWorkerMetadata(KVConnectorWorkerMetadata):
         by_stage.setdefault(other.pp_rank, set()).update(other.dump_succeeded_blocks)
         self.dump_succeeded_blocks = set.intersection(*by_stage.values())
         return self
-
 
 class UCMDirectConnector(KVConnectorBase_V1):
     """
@@ -1777,18 +1664,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
         self.connector_configs = self.launch_config.get("ucm_connectors", [])
         assert len(self.connector_configs) > 0, "no storage connector name in config."
         store_config = self.connector_configs[0].get("ucm_connector_config", {})
-        if (
-            self.connector_configs[0].get("ucm_connector_name") == "UcmPipelineStore"
-            and store_config.get("store_pipeline") in ("Cache|Posix", "Posix")
-            and store_config.get("posix_capacity_gb") in (None, "")
-        ):
-            raise ValueError(
-                "Set posix_capacity_gb in ucm_connector_config to the maximum "
-                "filesystem capacity available to UCM (GiB). By default, garbage "
-                "collection starts when estimated KV cache usage reaches 70% "
-                "of this value. For remote storage, we recommend dedicating the "
-                "filesystem to UCM KV cache and using its full usable capacity."
-            )
         self._async_load_timeout_s = (
             float(store_config.get("timeout_ms", 30_000)) / 1000
         )
@@ -1983,14 +1858,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
             config["tensor_size_list"] = tensor_size_list
             config["shard_size"] = store_shard_size
             config["block_size"] = store_block_size
-            gc_block_size = _get_store_gc_block_size(
-                str(config.get("store_pipeline", "")),
-                tensor_size_list,
-                store_shard_size,
-                store_block_size,
-            )
-            if not getattr(self, "_is_pp", False):
-                self._publish_block_size(gc_block_size)
             if store_shard_size != logical_shard_size:
                 logger.info(
                     "Pad Store sizes for I/O alignment: "
@@ -2019,19 +1886,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
             config["gpu_kv_buffer_sizes"] = gpu_kv_buffer_sizes
             if cpu_affinity_cores:
                 config["cpu_affinity_cores"] = list(cpu_affinity_cores)
-        elif self._gc_owner:
-            bs = _scheduler_read_block_size()
-            if bs is None:
-                config_base = self.block_size * self.element_size * self.head_size
-                bs = (
-                    config_base
-                    * self.num_layers
-                    * (1 if self.is_mla else self.num_head * 2)
-                    * self.blocks_per_chunk
-                )
-                logger.warning(f"Falling back to manual block_size estimate: {bs}")
-            config["block_size"] = bs
-        config["posix_gc_enable"] = self._gc_owner
         if getattr(self, "_is_pp", False):
             layer_start = self.first_layer_id
             layer_count = len(self.layer_ids)
@@ -2063,21 +1917,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
     @property
     def _dp_rank(self) -> int:
         return self._vllm_config.parallel_config.data_parallel_rank
-
-    @property
-    def _gc_owner(self) -> bool:
-        """Whether this connector's store runs block GC.
-
-        Only the DP0 scheduler does, which is also the only side that needs a
-        real block_size.
-        """
-        return (
-            self._role == KVConnectorRole.SCHEDULER
-            and cache_dp_index(self._vllm_config.parallel_config) == 0
-        )
-
-    def _publish_block_size(self, block_size: int, store_suffix: str = "") -> None:
-        _worker_publish_block_size(block_size, self._dp_rank, store_suffix)
 
     def register_kv_caches(self, kv_caches: dict[str, torch.Tensor]):
         if has_ucm_sparse() and os.getenv("VLLM_HASH_ATTENTION") == "1":
@@ -2170,7 +2009,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
         layer_count: int,
     ) -> None:
         parallel = self._vllm_config.parallel_config
-        pp_size = parallel.pipeline_parallel_size
         if "storage_backends" not in config:
             raise ValueError(
                 "PP stages require a shared Posix backend: set storage_backends "
@@ -2185,14 +2023,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
         config["unique_id"] = f"{self.unique_id}_{stage_name}"
         config["local_rank_size"] = cache_stage_rank_count(parallel, pp_rank)
         configure_cache_capacity(config)
-        if config.get("posix_capacity_gb", 0):
-            capacity = int(config["posix_capacity_gb"]) // pp_size
-            if capacity < 1:
-                raise ValueError(
-                    f"posix_capacity_gb={config['posix_capacity_gb']} is too small "
-                    f"for pipeline_parallel_size={pp_size}; set at least {pp_size}GB."
-                )
-            config["posix_capacity_gb"] = capacity
 
     def get_handshake_metadata(self) -> Optional[dict]:
         if getattr(self, "_is_pp", False):
@@ -2259,10 +2089,7 @@ class UCMDirectConnector(KVConnectorBase_V1):
             config["device_id"] = -1
             self._configure_pp_store(config, pp_rank, layer_start, layer_count)
             config.update(stage_meta)
-            config.update(
-                device_id=-1,
-                posix_gc_enable=self._gc_owner,
-            )
+            config.update(device_id=-1)
             # Other stages are queried through shared Posix so a cache miss
             # in one stage cannot be hidden by PP0's host-cache contents.
             if pp_rank != 0:
@@ -3322,7 +3149,6 @@ class UCMDirectConnector(KVConnectorBase_V1):
             pool.shutdown(wait=False, cancel_futures=True)
             self._lookup_pool = None
 
-
 class UCMLayerWiseConnector(UCMDirectConnector):
     """
     This Connector means overlap:
@@ -3680,7 +3506,6 @@ class UCMLayerWiseConnector(UCMDirectConnector):
 
         self.dump_total_ptrs = None
 
-
 @dataclass(frozen=True)
 class CPTopology:
     """Map the TP/PCP worker grid to KV content and replica coordinates.
@@ -3771,7 +3596,6 @@ class CPTopology:
                 f"keys={len(keys)}, blocks={len(physical_blocks)}, DCP={self.dcp_size}"
             )
         return keys[dcp_rank :: self.dcp_size]
-
 
 class UCMCPConnector(UCMLayerWiseConnector):
     _defer_scheduler_store = True
@@ -3970,7 +3794,6 @@ class UCMCPConnector(UCMLayerWiseConnector):
         else:
             super(UCMLayerWiseConnector, self).wait_for_save()
 
-
 class UCMPDConnector(UCMDirectConnector):
     """
     This Connector means overlap (especially for Decode Instance):
@@ -4008,7 +3831,6 @@ class UCMPDConnector(UCMDirectConnector):
             call to this method (this call or a prior one).
         """
         raise NotImplementedError
-
 
 class UCMMockConnector(UCMDirectConnector):
     """
@@ -4056,7 +3878,6 @@ class UCMMockConnector(UCMDirectConnector):
         )
 
         return expect_hit_block_num * self.block_size, expect_hit_block_num > 0
-
 
 class UCMLiteConnector(KVConnectorBase_V1):
     def __init__(
@@ -4205,7 +4026,6 @@ class UCMLiteConnector(KVConnectorBase_V1):
 
     def wait_for_save(self):
         pass
-
 
 class UCMConnector(KVConnectorBase_V1, SupportsHMA):
     @classmethod

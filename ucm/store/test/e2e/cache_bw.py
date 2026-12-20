@@ -38,13 +38,11 @@ MODEL_PROFILES = {
 LOAD_DURATION = "cache_load_duration_ms"
 LOAD_BYTES = "cache_load_bytes_total"
 
-
 def positive_int(text):
     value = int(text)
     if value <= 0:
         raise argparse.ArgumentTypeError("must be positive")
     return value
-
 
 def byte_size(text):
     match = re.fullmatch(r"(\d+)\s*([KMG]?)(?:i?B)?", text.strip(), re.IGNORECASE)
@@ -53,10 +51,8 @@ def byte_size(text):
     power = {"": 0, "K": 1, "M": 2, "G": 3}[match[2].upper()]
     return int(match[1]) * 1024**power
 
-
 def align_up(size, alignment):
     return (size + alignment - 1) // alignment * alignment
-
 
 @dataclass(frozen=True)
 class Workload:
@@ -75,7 +71,6 @@ class Workload:
     @property
     def block_size(self):
         return self.shard_size * self.shards
-
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -156,7 +151,6 @@ def parse_args(argv=None):
         parser.error(str(error))
     return args, workload
 
-
 def resolve_workload(args):
     tensors, layers, workers, mode = MODEL_PROFILES[args.model]
     args.workers = args.workers or workers
@@ -176,10 +170,8 @@ def resolve_workload(args):
         tensors = tensors * args.layers
     return Workload(tuple(tensors), shards, args.worker_mode == "mla")
 
-
 def reserved_slots(args):
     return align_up(1024, args.workers)
-
 
 def validate(args, workload):
     if args.workers > 128:
@@ -224,7 +216,6 @@ def validate(args, workload):
             "cache capacity cannot keep one complete request resident; increase --cache-capacity-gb"
         )
 
-
 def block_ids(args, run_id, record, rank):
     key_rank = 0 if args.worker_mode == "mla" else rank
     return [
@@ -234,14 +225,12 @@ def block_ids(args, run_id, record, rank):
         for block in range(args.blocks)
     ]
 
-
 def owned_indexes(args, rank):
     return (
         range(rank, args.blocks, args.workers)
         if args.worker_mode == "mla"
         else range(args.blocks)
     )
-
 
 def sample_byte(block_id, shard):
     return (
@@ -254,7 +243,6 @@ def sample_byte(block_id, shard):
         )
         % 254
     )
-
 
 def store_config(args, workload, run_id, rank, *, seed=False):
     if seed:
@@ -280,7 +268,6 @@ def store_config(args, workload, run_id, rank, *, seed=False):
             posix_io_engine=args.posix_engine,
             posix_data_trans_concurrency=args.posix_concurrency,
             posix_lookup_concurrency=args.posix_lookup_concurrency,
-            posix_gc_enable=False,
         )
     if seed:
         return config
@@ -300,14 +287,12 @@ def store_config(args, workload, run_id, rank, *, seed=False):
         config["cache_stream_number"] = args.cache_streams
     return config
 
-
 def open_store(config):
     from ucm.logger import init_logger
     from ucm.store.pipeline.connector import UcmPipelineStore
 
     init_logger(__name__)
     return UcmPipelineStore(config)
-
 
 def load_duration_buckets():
     from ucm.default_metrics_config import get_default_metrics_config
@@ -320,7 +305,6 @@ def load_duration_buckets():
     bounds = tuple(float(value) for value in definition["buckets"])
     return bounds if bounds and math.isinf(bounds[-1]) else bounds + (math.inf,)
 
-
 def setup_load_metrics(bounds):
     from ucm.default_metrics_config import get_default_metrics_config
     from ucm.metrics_config import setup_ucm_metrics
@@ -332,7 +316,6 @@ def setup_load_metrics(bounds):
     setup_ucm_metrics(get_default_metrics_config())
     return ucmmetrics
 
-
 @dataclass(frozen=True)
 class LoadMetrics:
     duration_ms: float
@@ -343,7 +326,6 @@ class LoadMetrics:
     def count(self):
         # C++ returns disjoint bucket counts, not Prometheus cumulative buckets.
         return sum(self.bucket_counts)
-
 
 def collect_load_metrics(
     metrics,
@@ -404,7 +386,6 @@ def collect_load_metrics(
         # start the next request or silently fall back to Python wall time.
         time.sleep(0.001)
 
-
 @dataclass
 class BenchmarkResults:
     bounds: tuple[float, ...]
@@ -412,7 +393,6 @@ class BenchmarkResults:
     duration_ms: object
     byte_counts: object
     bucket_counts: object
-
 
 def create_results(context, args, workload):
     bounds = load_duration_buckets()
@@ -425,7 +405,6 @@ def create_results(context, args, workload):
         context.Array("Q", requests * len(bounds), lock=False),
     )
 
-
 def save_result(results, index, sample, api_costs):
     start = index * len(api_costs)
     results.api_costs[start : start + len(api_costs)] = api_costs
@@ -433,7 +412,6 @@ def save_result(results, index, sample, api_costs):
     results.byte_counts[index] = sample.byte_count
     start = index * len(results.bounds)
     results.bucket_counts[start : start + len(results.bounds)] = sample.bucket_counts
-
 
 def setup_device(args, rank):
     import torch
@@ -444,7 +422,6 @@ def setup_device(args, rank):
     runtime.set_device(rank)
     return torch, runtime, f"{args.device}:{rank}"
 
-
 def make_rows(torch, workload, device, count):
     # Separate KV views, with consecutive blocks within each view as in a cache tensor.
     views = [
@@ -453,12 +430,10 @@ def make_rows(torch, workload, device, count):
     ]
     return [[view[block] for view in views] for block in range(count)]
 
-
 def fill_rows(rows, ids, shard):
     for row, block_id in zip(rows, ids):
         for tensor in row:
             tensor.fill_(sample_byte(block_id, shard))
-
 
 @dataclass(frozen=True)
 class PreparedTransfer:
@@ -467,7 +442,6 @@ class PreparedTransfer:
     block_ids: tuple[bytes, ...]
     tasks: tuple
     distribute_backend_load: bool
-
 
 def prepare_transfer(rows, ids, workload):
     """Build reusable buffers matching PipelineStore.Load/Dump's buffer ABI."""
@@ -482,7 +456,6 @@ def prepare_transfer(rows, ids, workload):
         for shard in range(workload.shards)
     )
     return PreparedTransfer(rows, ids, tasks, workload.shared)
-
 
 def transfer_request(store, runtime, request, *, dump=False, verify=False):
     costs = []
@@ -520,7 +493,6 @@ def transfer_request(store, runtime, request, *, dump=False, verify=False):
                         )
     return costs
 
-
 def seed_worker(args, workload, run_id, rank, barrier):
     store = open_store(store_config(args, workload, run_id, rank, seed=True))
     indexes = list(owned_indexes(args, rank))
@@ -549,7 +521,6 @@ def seed_worker(args, workload, run_id, rank, barrier):
                     flush=True,
                 )
     barrier.wait()
-
 
 def load_worker(args, workload, run_id, rank, barrier, results):
     torch, runtime, device = setup_device(args, rank)
@@ -611,7 +582,6 @@ def load_worker(args, workload, run_id, rank, barrier, results):
         if args.epoch_interval_ms and record + 1 < records:
             time.sleep(args.epoch_interval_ms / 1000)
 
-
 def worker_entry(phase, args, workload, run_id, rank, barrier, results):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     os.environ.setdefault("UCM_LOG_LEVEL", "info")
@@ -624,7 +594,6 @@ def worker_entry(phase, args, workload, run_id, rank, barrier, results):
     except BaseException:
         barrier.abort()
         raise
-
 
 def run_group(context, phase, args, workload, run_id, results):
     barrier = context.Barrier(args.workers, timeout=args.process_timeout)
@@ -667,14 +636,12 @@ def run_group(context, phase, args, workload, run_id, results):
                 worker.kill()
                 worker.join()
 
-
 def percentile(values, quantile):
     values = sorted(values)
     position = (len(values) - 1) * quantile
     lower = int(position)
     upper = min(lower + 1, len(values) - 1)
     return values[lower] + (values[upper] - values[lower]) * (position - lower)
-
 
 def histogram_quantile(bounds, counts, quantile):
     """Prometheus-style interpolation over the C++ non-cumulative counts."""
@@ -690,7 +657,6 @@ def histogram_quantile(bounds, counts, quantile):
         lower = upper
     return math.nan
 
-
 def print_api_sample(phase, rank, epoch, costs, byte_count):
     total = sum(costs)
     print(
@@ -700,7 +666,6 @@ def print_api_sample(phase, rank, epoch, costs, byte_count):
         f"request_cost={total * 1e3:.3f}ms bw={byte_count / total / 1e9:.3f}GB/s",
         flush=True,
     )
-
 
 def print_sample(phase, rank, epoch, sample, bounds, api_costs):
     print(
@@ -713,7 +678,6 @@ def print_sample(phase, rank, epoch, sample, bounds, api_costs):
         f"api_request_cost={sum(api_costs) * 1e3:.3f}ms",
         flush=True,
     )
-
 
 def print_summary(args, workload, results):
     print(
@@ -771,7 +735,6 @@ def print_summary(args, workload, results):
         "~ task percentiles are histogram estimates; bandwidth = metric bytes / metric duration."
     )
 
-
 def describe(args, workload):
     records = args.warmup + args.epochs if args.mode == "posix-hit" else 1
     copies = 1 if workload.shared else args.workers
@@ -814,7 +777,6 @@ def describe(args, workload):
         "direct_io": args.direct_io,
     }
 
-
 def main(argv=None):
     args, workload = parse_args(argv)
     print(json.dumps(describe(args, workload), indent=2), flush=True)
@@ -842,7 +804,6 @@ def main(argv=None):
             run_group(context, "seed", args, workload, run_id, results)
         run_group(context, "load", args, workload, run_id, results)
         print_summary(args, workload, results)
-
 
 if __name__ == "__main__":
     try:

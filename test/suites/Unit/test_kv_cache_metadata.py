@@ -31,7 +31,6 @@ checker_spec = importlib.util.spec_from_file_location("kv_checker_under_test", C
 checker = importlib.util.module_from_spec(checker_spec)
 checker_spec.loader.exec_module(checker)
 
-
 @pytest.fixture
 def hma():
     path = ROOT / "ucm/integration/vllm/hma_connector.py"
@@ -67,7 +66,6 @@ def hma():
         compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), namespace
     )
     return NS(**namespace)
-
 
 def connector_for(
     hma, caches, *, whole_page=None, tail_tokens=8, tail_blocks=1, label="FA"
@@ -126,14 +124,12 @@ def connector_for(
     }
     return connector, config
 
-
 def record(tmp_path, data, payload, padding=0xFF):
     path = tmp_path / ("b" * 32)
     store = data["store"]
     size = store.get("block_size_bytes", store.get("record_size_bytes"))
     path.write_bytes(payload + bytes([padding]) * (size - len(payload)))
     return path
-
 
 def test_v4_mixed_dtypes_follow_real_store_order(hma, tmp_path):
     main = torch.ones((2, 8, 1, 2), dtype=torch.bfloat16)
@@ -164,7 +160,6 @@ def test_v4_mixed_dtypes_follow_real_store_order(hma, tmp_path):
     assert [segment["size_bytes"] for segment in data["segments"]] == config[
         "tensor_size_list"
     ]
-
 
 def test_v41_owner_page_includes_indexer_scale_and_ignores_padding(hma, tmp_path):
     raw = torch.full((2 * 4096 + 16,), 0xFF, dtype=torch.uint8)
@@ -201,7 +196,6 @@ def test_v41_owner_page_includes_indexer_scale_and_ignores_padding(hma, tmp_path
     assert result["padding_bytes"] == 4032
     assert result["opaque_bytes"] == 0
 
-
 def test_full_alias_retains_typed_value_and_scale_regions(hma, tmp_path):
     raw = torch.zeros((2 * 32,), dtype=torch.uint8)
     key = torch.as_strided(raw.view(torch.int8), (2, 8, 1, 2), (32, 2, 2, 1))
@@ -224,7 +218,6 @@ def test_full_alias_retains_typed_value_and_scale_regions(hma, tmp_path):
     ] == [20]
     assert result["all_zero_regions"] == 1
     assert result["opaque_bytes"] == 0
-
 
 def test_wa_partial_tail_and_repeated_blocks(hma, tmp_path):
     tensor = torch.ones((2, 8, 1, 1), dtype=torch.float32)
@@ -249,7 +242,6 @@ def test_wa_partial_tail_and_repeated_blocks(hma, tmp_path):
     assert [s["file_offset_bytes"] for s in data["segments"]] == [0, 32]
     assert result["nan_count"] == 2
 
-
 def test_opaque_packed_bytes_do_not_report_a_clean_file(hma, tmp_path):
     tensor = torch.full((2, 8, 1, 4), 255, dtype=torch.uint8)
     connector, config = connector_for(hma, {"model.layers.0.packed": tensor})
@@ -261,7 +253,6 @@ def test_opaque_packed_bytes_do_not_report_a_clean_file(hma, tmp_path):
         result["opaque_bytes"],
         result["checked_float_bytes"],
     ) == (0, 32, 0)
-
 
 def test_size_errors_and_metadata_integrity(hma, tmp_path):
     tensor = torch.ones((2, 8, 1, 1), dtype=torch.bfloat16)
@@ -282,7 +273,6 @@ def test_size_errors_and_metadata_integrity(hma, tmp_path):
         )
     with pytest.raises(ValueError, match="completed"):
         checker.inspect_file(data, tmp_path / "key.tmp")
-
 
 def test_atomic_export_is_readable_by_toolkit(hma, tmp_path, monkeypatch):
     tensor = torch.ones((2, 8, 1, 1), dtype=torch.bfloat16)
@@ -319,7 +309,6 @@ def test_atomic_export_is_readable_by_toolkit(hma, tmp_path, monkeypatch):
     assert json.loads(other.read_text())["runtime"]["engine_id"] == "restarted"
     assert list(path.parent.iterdir()) == [path]
 
-
 @pytest.mark.parametrize("label", ["FA", "WA", "UCMDirect", "HLA"])
 def test_disabled_export_skips_layout_and_io(hma, tmp_path, monkeypatch, label):
     tensor = torch.ones((2, 8, 1, 1), dtype=torch.bfloat16)
@@ -334,7 +323,6 @@ def test_disabled_export_skips_layout_and_io(hma, tmp_path, monkeypatch, label):
     assert metadata.export_kv_cache_metadata(connector, label, config) == []
     unexpected.assert_not_called()
     assert not (tmp_path / ".ucm_kv_metadata").exists()
-
 
 @pytest.mark.parametrize("label", ["FA", "WA", "UCMDirect", "HLA"])
 def test_only_one_worker_per_pipeline_stage_exports(hma, tmp_path, monkeypatch, label):
@@ -385,7 +373,6 @@ def test_only_one_worker_per_pipeline_stage_exports(hma, tmp_path, monkeypatch, 
         (0, 1, 4),
     }
 
-
 @pytest.mark.parametrize(
     "role,pipeline,build_error,expected_exports",
     [
@@ -406,13 +393,11 @@ def test_store_startup_exports_metadata_by_default(
     config["storage_backends"] = [str(backend)]
     config["store_pipeline"] = pipeline
     connector._role = role
-    connector._gc_owner = False
     connector._base_store_config = lambda _: ("UcmPipelineStore", None, dict(config))
     connector._get_world_size = lambda: 1
     connector._configure_numa_placement = lambda _: None
     connector._set_default_shm_buffer_capacity = lambda _: None
     connector._store_gpu_buffers = lambda _: ([], [])
-    connector._publish_block_size = lambda *_args, **_kwargs: None
     connector._summarize_store_config = lambda value: value
     connector.device_id = 0
     connector.is_v41_layout = True
@@ -421,7 +406,6 @@ def test_store_startup_exports_metadata_by_default(
         KVConnectorRole=NS(WORKER="worker"),
         UcmConnectorFactoryV1=NS(create_connector=lambda *_: created),
         round_up=lambda n, a: (n + a - 1) // a * a,
-        _get_store_gc_block_size=lambda _, _sizes, _shard, block: block,
     )
     monkeypatch.setattr(metadata, "logger", hma.logger)
     if build_error:
@@ -447,7 +431,6 @@ def test_store_startup_exports_metadata_by_default(
             == "torch.bfloat16"
         )
 
-
 def test_packed_float8_views_are_opaque_even_with_a_float_dtype(hma, tmp_path):
     tensor = torch.zeros((2, 8, 1, 4), dtype=torch.float8_e4m3fn)
     connector, config = connector_for(hma, {"model.layers.0.packed": tensor})
@@ -463,7 +446,6 @@ def test_packed_float8_views_are_opaque_even_with_a_float_dtype(hma, tmp_path):
         == "incomplete"
     )
 
-
 def test_all_zero_typed_region_includes_signed_zero_and_ignores_padding(hma, tmp_path):
     tensor = torch.tensor([-0.0, 0.0] * 4, dtype=torch.bfloat16).view(1, 8, 1, 1)
     connector, config = connector_for(hma, {"model.layers.0.attn": tensor})
@@ -476,7 +458,6 @@ def test_all_zero_typed_region_includes_signed_zero_and_ignores_padding(hma, tmp
     assert result["issues"][0]["all_zero"] is True
     assert result["issues"][0]["file_offset_bytes"] == 0
 
-
 def test_all_zero_opaque_payload_ignores_trailing_padding(hma, tmp_path):
     tensor = torch.empty((2, 8, 1, 4), dtype=torch.uint8)
     connector, config = connector_for(hma, {"model.layers.0.packed": tensor})
@@ -486,7 +467,6 @@ def test_all_zero_opaque_payload_ignores_trailing_padding(hma, tmp_path):
     assert result["all_zero_payload"] is True
     assert result["all_zero_regions"] == 0
     assert result["opaque_bytes"] == 32
-
 
 def test_hla_export_is_for_layout_inspection_only(hma, tmp_path):
     tensor = torch.ones((2, 8, 1, 1), dtype=torch.bfloat16)
@@ -501,7 +481,6 @@ def test_hla_export_is_for_layout_inspection_only(hma, tmp_path):
     assert data["segments"][0]["regions"] == []
     with pytest.raises(ValueError, match="HLA metadata does not map block keys"):
         checker.inspect_file(data, record(tmp_path, data, bytes(16)))
-
 
 @pytest.mark.parametrize("layerwise", [False, True])
 def test_ucm_checks_all_shards_and_chunks(hma, tmp_path, layerwise):
@@ -593,7 +572,6 @@ def test_ucm_checks_all_shards_and_chunks(hma, tmp_path, layerwise):
     assert result["issues"][2]["shard_index"] == int(layerwise)
     assert result["issues"][2]["name"] == "model.layers.1.kv"
 
-
 def test_ucm_decodes_replicated_indexer_pages(hma, tmp_path):
     tensor = torch.ones((4, 8, 1, 1), dtype=torch.bfloat16)
     tensor[1, 2] = float("nan")
@@ -614,7 +592,6 @@ def test_ucm_decodes_replicated_indexer_pages(hma, tmp_path):
     assert result["checked_float_bytes"] == 32
     assert result["nan_count"] == 1
     assert result["issues"][0]["first_nan_byte"] == 20
-
 
 @pytest.mark.parametrize("layerwise", [False, True])
 def test_ucm_uses_native_layout_addresses_and_component_order(hma, tmp_path, layerwise):
@@ -678,7 +655,6 @@ def test_ucm_uses_native_layout_addresses_and_component_order(hma, tmp_path, lay
     assert second_issue["file_offset_bytes"] == zero_offset
     assert second_issue["shard_index"] == int(layerwise)
 
-
 def test_ucm_checks_both_parts_of_a_block_first_kv_page(hma, tmp_path):
     tensor = torch.ones((2, 2, 4, 1, 2), dtype=torch.bfloat16)
     tensor[0, 1].zero_()
@@ -702,7 +678,6 @@ def test_ucm_checks_both_parts_of_a_block_first_kv_page(hma, tmp_path):
     assert result["issues"][0]["component"] == "0.1"
     assert result["issues"][0]["file_offset_bytes"] == 16
 
-
 def test_metadata_digest_tracks_namespace_and_layout_not_process_addresses(hma):
     def build(dtype, namespace, stage=None):
         tensor = torch.empty((2, 8, 1, 1), dtype=dtype)
@@ -722,7 +697,6 @@ def test_metadata_digest_tracks_namespace_and_layout_not_process_addresses(hma):
     assert first != build(torch.bfloat16, b"v41:528")
     assert first != build(torch.float16, b"v41:584")
     assert first != build(torch.bfloat16, b"v41:584", b"pp:1")
-
 
 def test_opaque_fawa_page_preserves_payload_holes(hma, tmp_path):
     name = "model.layers.0.attn"

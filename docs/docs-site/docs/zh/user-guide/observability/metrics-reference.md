@@ -148,7 +148,7 @@ Cache Store 利用主机缓冲衔接设备与下层存储，适合判断**加载
 
 Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的命中、读写速度和容量压力**。`posix_lookup_hit_blocks_total` 与 `posix_lookup_query_blocks_total` 的增量比值，只表示已经查询到 Posix 这一层的块命中率。
 
-读写变慢时，对照任务耗时与排队耗时；容量方面把逻辑使用率与 `posix_gc_running` 放在一起看。GC 运行本身是正常回收行为；`posix_store_health = 0` 表示熔断器阻止新操作。逻辑使用率来自 GC 采样估算，不能替代宿主机文件系统的剩余空间检查。
+读写变慢时，对照任务耗时与排队耗时；容量方面把逻辑使用率与 `posix_gc_running` 放在一起看。GC 运行本身是正常回收行为；`posix_store_health = 0` 表示熔断器阻止新操作。逻辑使用率来自 GC 采样估算，不能替代宿主机文件系统的剩余空间检查。容量与 GC 相关序列由独立的 `ucm-gc` 守护进程在自己的端点导出（默认 `:9479/metrics`），以 `root`、`backend` 标签区分，不再由推理实例导出，见[Posix GC 指标（ucm-gc）](#posix-gc-ucm-gc)。
 
 #### Counters
 
@@ -166,12 +166,7 @@ Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的�
 
 | 指标 | 说明 |
 | ---------------------------------- | -------------------------------------------------------------- |
-| `ucm:posix_store_used_bytes` | 根据 GC 采样估算的 Posix 逻辑已用容量，单位字节 |
-| `ucm:posix_store_capacity_bytes` | 配置的 Posix 逻辑容量，单位字节 |
-| `ucm:posix_store_usage_ratio` | 估算的 Posix 逻辑容量使用率 |
 | `ucm:posix_store_health` | 生效的熔断器状态：1 表示可用，0 表示熔断 |
-| `ucm:posix_gc_running` | 垃圾回收状态：1 表示运行中，0 表示空闲 |
-| `ucm:posix_gc_cycle_removed_files` | 最近一个 GC 检查间隔（`posix_gc_check_interval_sec`，默认 30 秒）内删除的文件数；该间隔没有执行 GC 时为 0；PP 多 stage 时为进程内各 stage 之和 |
 | `ucm:posix_hotness_pending_blocks` | 热度更新积压块数，为进程内所有 Posix Store 之和：待分发队列加上尚未完成的 utime 批次（含超时后被线程池分离的 worker 仍持有的批次）；每个 Store 达到 655360 后开始丢弃 |
 
 #### Histograms
@@ -184,6 +179,41 @@ Posix Store 通过文件系统读写 KV 数据，适合判断**文件后端的�
 | `ucm:posix_h2s_bandwidth_gbps` | 单个 Posix 写入任务的带宽 |
 | `ucm:posix_load_queue_wait_duration_ms` | Posix Load 任务被首个 worker 取出前的等待时长 |
 | `ucm:posix_dump_queue_wait_duration_ms` | Posix Dump 任务被首个 worker 取出前的等待时长 |
+
+
+### 1.3.1 Posix GC 指标（ucm-gc） { #posix-gc-ucm-gc }
+
+这些序列由独立的 `ucm-gc` 守护进程导出，不由推理实例导出。每个 `ucm-gc` 在 `--metrics-host:--metrics-port`（默认 `0.0.0.0:9479`；`--metrics-port 0` 关闭）上以 Prometheus 文本格式提供 `GET /metrics`，需要单独配置抓取任务（见[指标](metrics.md)）。配套面板导入 `examples/metrics/grafana_gc.json`。
+
+所有序列都带 `root`，即守护进程启动时的 `--backend`。按目标的序列还带 `backend`，即被回收的目录（例如同一 root 下的 `fawa_fa/` 与 `fawa_wa/`），因此 FA/WA 两个 store 保持为两条独立序列。字节类序列在目标完成首次采样后才出现；在此之前是缺失而不是 0，新启动的守护进程不会被画成"空 store"。
+
+| 指标 | 类型 | 标签 | 说明 |
+| --- | --- | --- | --- |
+| `ucm:posix_gc_up` | gauge | `root`、`identity` | 守护进程持有目录归属期间为 1。`identity` 即第二个守护进程被拒绝时报错中给出的持有者。序列缺失说明进程不在或不可达 |
+| `ucm:posix_gc_start_time_seconds` | gauge | `root` | 守护进程启动的 Unix 时间；跳变说明发生了重启 |
+| `ucm:posix_gc_targets` | gauge | `root` | 在 `root` 下发现的回收目录数 |
+| `ucm:posix_store_used_bytes` | gauge | `root`、`backend` | 按 GC 采样估算的逻辑已用容量（字节） |
+| `ucm:posix_store_capacity_bytes` | gauge | `root`、`backend` | 该目标的容量预算：`--capacity-gb` 在各目标间均分 |
+| `ucm:posix_store_usage_ratio` | gauge | `root`、`backend` | 已用 / 容量。达到 `--threshold`（默认 0.7）时开始回收 |
+| `ucm:posix_gc_running` | gauge | `root`、`backend` | 正在回收为 1，空闲为 0 |
+| `ucm:posix_gc_cycle_removed_files` | gauge | `root`、`backend` | 最近一个检查间隔（`--check-interval`）删除的文件数；未执行 GC 时为 0 |
+| `ucm:posix_gc_removed_files_total` | counter | `root`、`backend` | 守护进程启动以来删除的文件数 |
+| `ucm:posix_gc_kept_changed_files_total` | counter | `root`、`backend` | 被选为受害者、但删除前 mtime 已变化（刚被命中）而保留的文件数 |
+| `ucm:posix_gc_rounds_total` | counter | `root`、`backend` | 守护进程启动以来的回收轮数 |
+| `ucm:posix_gc_task_timeouts_total` | counter | `root`、`backend` | 超过 `--task-timeout-ms` 的单目录任务数；持续增长说明存储无响应 |
+| `ucm:posix_gc_last_check_timestamp_seconds` | gauge | `root`、`backend` | 最近一次检查完成的 Unix 时间。`time() - 该值` 超过 `--check-interval` 加一轮耗时说明 GC 卡住 |
+| `ucm:posix_gc_block_size_bytes` | gauge | `root`、`backend` | 该目标的回收块大小，来自 `.ucm_gc.meta` 或 `--block-size` |
+
+建议告警：
+
+```promql
+# ucm-gc 停止或不可达超过 2 分钟
+absent_over_time(ucm:posix_gc_up[2m]) == 1
+# 回收跟不上写入
+max by (root, backend) (ucm:posix_store_usage_ratio) > 0.9
+# GC 检查卡住超过 10 分钟
+time() - max by (root, backend) (ucm:posix_gc_last_check_timestamp_seconds) > 600
+```
 
 ### 1.4 YuanRong Store
 
@@ -465,10 +495,10 @@ histogram_quantile(
 Gauge 直接查询，保留每条序列以定位对应进程。例如查看 Posix 的逻辑容量使用百分比：
 
 ```promql
-100 * ucm:posix_store_usage_ratio{job="vllm"}
+100 * ucm:posix_store_usage_ratio{job="ucm-gc"}
 ```
 
-结果为 `80` 表示该序列最近上报的逻辑使用率为 80%。持续接近容量上限时，结合 `ucm:posix_gc_running` 与文件系统可用空间检查回收是否跟得上写入。
+结果为 `80` 表示该目标最近上报的逻辑使用率为 80%。这些序列来自 `ucm-gc` 抓取任务，每个 `backend` 一条。持续接近容量上限时，结合 `ucm:posix_gc_running`、`rate(ucm:posix_gc_removed_files_total[5m])` 与文件系统可用空间，检查回收是否跟得上写入。
 
 ```promql
 ucm:posix_store_health{job="vllm"}

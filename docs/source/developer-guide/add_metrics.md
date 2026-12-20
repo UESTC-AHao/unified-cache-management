@@ -116,6 +116,7 @@ its layer:
 | `examples/metrics/grafana_connector.json` | Common and connector-specific metrics, including Layerwise. |
 | `examples/metrics/grafana_store.json` | Cache, Mooncake, and Posix Store performance metrics. |
 | `examples/metrics/grafana_vllm.json` | vLLM service-side metrics. |
+| `examples/metrics/grafana_gc.json` | Standalone Posix GC daemon (`ucm-gc`). Its series are rendered in `ucm/store/posix/cc/gcd/gc_metrics_server.cc`, not registered in `metrics_configs.yaml`; `test/test_gc_dashboard.py` checks the two stay in sync. |
 
 After changing one of these dashboards, regenerate the matching Metrics View
 configurations:

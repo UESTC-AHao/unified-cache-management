@@ -155,13 +155,13 @@ unknown store pipeline: <name>
 **常见原因**：
 
 - `storage_backends` 所在磁盘已满。
-- `posix_capacity_gb` 超出实际磁盘容量。
-- 未启用 GC，或回收速度不足。
+- `ucm-gc` 的 `--capacity-gb` 超出实际磁盘容量。
+- 未部署 `ucm-gc`，或回收速度不足。
 
 **处理方法**：
 
 1. 用 `df -h <storage_backends_path>` 检查空间。
-2. 将 `posix_capacity_gb` 设为 UCM 可使用的最大文件系统容量，单位为 GiB。远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写。
+2. 将 `ucm-gc` 的 `--capacity-gb` 设为 UCM 可使用的最大文件系统容量，单位为 GiB。远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写。确认 `ucm-gc` 已指向该 backend 运行；容量回收不再随实例自动启动。
 3. 确认回收阈值。容量设为正数时，默认在 KV cache 估算用量达到配置容量的 70% 时开始回收。
 
 #### 错误码 -50010（Timeout）

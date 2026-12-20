@@ -138,14 +138,13 @@ ucm_connectors:
     ucm_connector_config:
       store_pipeline: "Cache|Posix"
       storage_backends: /workspace/storage
-      posix_capacity_gb:  # Fill in before starting vLLM
       posix_io_engine: "psync"
       posix_data_trans_concurrency: 128
 enable_metrics: true
 YAML
 ```
 
-Set `posix_capacity_gb` to the maximum filesystem capacity available to UCM, in GiB, before starting vLLM. By default, garbage collection starts when estimated KV cache usage reaches 70% of that capacity. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity.
+Disk reclamation is the standalone `ucm-gc` daemon, not a store option: start `ucm-gc --backend /workspace/storage --capacity-gb <GiB>` with the maximum filesystem capacity available to UCM. By default it reclaims once estimated KV cache usage reaches 70% of that capacity. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity. See "Posix capacity reclamation (ucm-gc)" in the [configuration reference](../../reference/config-parameters.md).
 
 See [Configuration parameters](../../reference/config-parameters.md) for host cache defaults. `enable_metrics: true` supports the metrics check below.
 
@@ -356,14 +355,13 @@ ucm_connectors:
     ucm_connector_config:
       store_pipeline: "Cache|Posix"
       storage_backends: /workspace/storage
-      posix_capacity_gb:  # Fill in before starting vLLM
       posix_io_engine: "psync"
       posix_data_trans_concurrency: 128
 enable_metrics: true
 YAML
 ```
 
-Set `posix_capacity_gb` to the maximum filesystem capacity available to UCM, in GiB, before starting vLLM. By default, garbage collection starts when estimated KV cache usage reaches 70% of that capacity. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity.
+Disk reclamation is the standalone `ucm-gc` daemon, not a store option: start `ucm-gc --backend /workspace/storage --capacity-gb <GiB>` with the maximum filesystem capacity available to UCM. By default it reclaims once estimated KV cache usage reaches 70% of that capacity. For remote storage, we recommend dedicating the filesystem to UCM KV cache and using its full usable capacity. See "Posix capacity reclamation (ucm-gc)" in the [configuration reference](../../reference/config-parameters.md).
 
 See [Configuration parameters](../../reference/config-parameters.md) for host cache defaults. `enable_metrics: true` supports the metrics check below.
 

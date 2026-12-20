@@ -36,12 +36,10 @@ from ucm.integration.vllm.request_hasher import RequestHasher
 from ucm.store.ucmstore_v1 import UcmKVStoreBaseV1
 from ucm.utils import Config
 
-
 def cpu_chunk(address, layout):
     """View raw CPU chunk bytes without retaining the original Tensor owner."""
     buffer = (ctypes.c_ubyte * layout.chunk_bytes).from_address(int(address))
     return torch.frombuffer(buffer, dtype=torch.uint8)
-
 
 class ECConfigTest(unittest.TestCase):
     def setUp(self):
@@ -630,35 +628,17 @@ class ECConfigTest(unittest.TestCase):
                 self.assertFalse(self.create_store()["use_gdr"])
                 warning.assert_called_once()
 
-    def test_gc_owner_overrides_user_flag_and_passes_capacity_to_store(self):
+    def test_store_carries_no_in_instance_gc_settings(self):
         for role in ec.ECConnectorRole:
             for dp_rank in (0, 1):
-                for capacity in (0, 10240):
-                    with self.subTest(role=role, dp_rank=dp_rank, capacity=capacity):
-                        self.vllm_config.parallel_config.data_parallel_rank = dp_rank
-                        owner = role == ec.ECConnectorRole.SCHEDULER and dp_rank == 0
-                        self.config["ucm_connector_config"].update(
-                            posix_gc_enable=not owner,
-                            posix_capacity_gb=capacity,
-                        )
-                        config = self.create_store(role)
-                        self.assertEqual(config["posix_gc_enable"], owner)
-                        self.assertEqual(config["posix_capacity_gb"], capacity)
-                        if owner:
-                            self.assertEqual(config["block_size"], 32768)
-                        elif role == ec.ECConnectorRole.SCHEDULER:
-                            self.assertNotIn("block_size", config)
-                        else:
-                            self.assertEqual(config["block_size"], 32768)
-
-    def test_yuanrong_posix_gc_uses_persisted_object_size(self):
-        self.config["ucm_connector_config"]["store_pipeline"] = "YuanRong|Posix"
-        with patch.object(ec_common.logger, "warning"):
-            unaligned_layout = self.layout({"chunk_bytes_kb": 30})
-        config = self.create_store(
-            ec.ECConnectorRole.SCHEDULER, layout=unaligned_layout
-        )
-        self.assertEqual(config["block_size"], 30 * 1024)
+                with self.subTest(role=role, dp_rank=dp_rank):
+                    self.vllm_config.parallel_config.data_parallel_rank = dp_rank
+                    config = self.create_store(role)
+                    self.assertNotIn("posix_gc_enable", config)
+                    if role == ec.ECConnectorRole.SCHEDULER:
+                        self.assertNotIn("block_size", config)
+                    else:
+                        self.assertEqual(config["block_size"], 32768)
 
     def test_store_namespace_handshake_generates_isolated_unique_id(self):
         def build_store(role):
@@ -705,7 +685,6 @@ class ECConfigTest(unittest.TestCase):
                     worker_uid.assert_called_once_with(prefix="ucm_ec")
                     scheduler_uid.assert_not_called()
 
-
 class FakeRequest:
     def __init__(self, request_id, *features):
         self.request_id = request_id
@@ -734,7 +713,6 @@ class FakeRequest:
     def get_num_encoder_embeds(self, index):
         return self.mm_features[index].rows
 
-
 def _make_load_spec(
     num_embeds: int,
     width: int,
@@ -758,9 +736,7 @@ def _make_load_spec(
         chunk_ids=chunk_ids,
     )
 
-
 _UNSET: Any = object()
-
 
 def _make_test_config(
     *,
@@ -791,7 +767,6 @@ def _make_test_config(
         configured_hidden_dims=dict(configured_hidden_dims or {}),
         pruning_spec=pruning_spec,
     )
-
 
 def _make_worker_connector(
     *,
@@ -842,7 +817,6 @@ def _make_worker_connector(
     )
     return connector
 
-
 def _make_scheduler_connector(
     *,
     config: ec.UCMECConfig | None = None,
@@ -892,7 +866,6 @@ def _make_scheduler_connector(
         metrics=recorder,
     )
     return connector
-
 
 class ECConnectorLoadTest(unittest.TestCase):
     def _build_connector(
@@ -1191,7 +1164,6 @@ class ECConnectorLoadTest(unittest.TestCase):
                 for message in messages
             )
         )
-
 
 class ECConnectorSaveTest(unittest.TestCase):
     def _build_connector(
@@ -1680,7 +1652,6 @@ class ECConnectorSaveTest(unittest.TestCase):
                 original.numel() * original.element_size(),
             )
 
-
 class _FakeResolver:
     def __init__(self, metadata_fields: set[str] | None = None):
         self._fields = (
@@ -1699,7 +1670,6 @@ class _FakeResolver:
         return any(
             value.data is not None for key, value in data.items() if key not in metadata
         )
-
 
 class ECConnectorStateTest(unittest.TestCase):
     def _build_connector(
@@ -2900,7 +2870,6 @@ class ECConnectorStateTest(unittest.TestCase):
         self.assertEqual(meta.loads["img1"].tensor_info.width, 3584)
         self.assertEqual(meta.loads["vid1"].tensor_info.width, 3589)
 
-
 class EncoderWidthTest(unittest.TestCase):
     def setUp(self):
         self.model = SimpleNamespace(
@@ -2981,14 +2950,12 @@ class EncoderWidthTest(unittest.TestCase):
         )
         self.assertEqual(ec.get_video_pruning_spec(via_attrs), ("evs", 0.5))
 
-
 class _FakePromValue:
     def __init__(self) -> None:
         self.value = 0.0
 
     def inc(self, amount: float) -> None:
         self.value += amount
-
 
 class _FakePromMetric:
     def __init__(
@@ -3028,7 +2995,6 @@ class _FakePromMetric:
 
     def observe(self, value: float) -> None:
         self.observations.append(value)
-
 
 class ECConnectorMetricsAndLoggingTest(unittest.TestCase):
     def test_stats_aggregate_accumulates_same_rank_and_reduces(self):
@@ -3825,7 +3791,6 @@ class ECConnectorMetricsAndLoggingTest(unittest.TestCase):
         self.assertFalse(hasattr(skipped_logger, "thread"))
         skipped_logger.shutdown()
 
-
 @unittest.skipUnless(
     os.getenv("UCM_EPD_PROXY_URL"),
     "Set UCM_EPD_PROXY_URL for container EPD validation.",
@@ -3957,7 +3922,6 @@ class EPDEndToEndTest(unittest.TestCase):
                     if attempt == 1:
                         self.assertIn("EC local cache reuse:", delta["decoder"])
 
-
 @unittest.skipUnless(
     os.getenv("UCM_EPD_DELETE_REPRO_ROOT"),
     "Set UCM_EPD_DELETE_REPRO_ROOT for the destructive, isolated EPD repro.",
@@ -4085,7 +4049,6 @@ class EPDSharedStorageDeletionReproTest(unittest.TestCase):
             self.counters()["e_dump"], before, "Warm E must submit save."
         )
         self.assertFalse(self.cache_files())
-
 
 if __name__ == "__main__":
     unittest.main()

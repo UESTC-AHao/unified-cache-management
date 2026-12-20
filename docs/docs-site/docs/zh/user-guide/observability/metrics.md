@@ -71,7 +71,7 @@ Prometheus 和 Grafana 是观察 UCM 的推荐组合。Prometheus 定期抓取 v
 
 ### 配置 Prometheus
 
-如果 Prometheus 已经在抓取 vLLM 的 `/metrics` 端点，则不需要为 UCM 添加额外的抓取任务，因为 vLLM 和 UCM 指标都通过同一端点暴露。
+如果 Prometheus 已经在抓取 vLLM 的 `/metrics` 端点，则不需要为 UCM 添加额外的抓取任务，因为 vLLM 和 UCM 指标都通过同一端点暴露。唯一的例外是 Posix 容量回收：它由独立的 `ucm-gc` 守护进程执行，该进程在自己的端点导出指标（默认 `:9479/metrics`，用 `--metrics-port` 设置），需要按下方示例单独添加 `ucm-gc` 抓取任务。
 
 创建 `prometheus.yml` 并配置 Prometheus 抓取 vLLM 服务：
 
@@ -86,6 +86,13 @@ scrape_configs:
     static_configs:
       - targets:
           - "<vllm-ip>:8000"
+  # 独立的 Posix GC 守护进程，每个 ucm-gc 进程一个 target。
+  - job_name: ucm-gc
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - "<ucm-gc-ip>:9479"
 ```
 
 将抓取目标替换为 Prometheus 容器可访问的引擎地址和实际端口，例如运行快速开始服务的宿主机 IP 与 7800 端口；这里不能用 Prometheus 容器自身的 `127.0.0.1`。
@@ -146,6 +153,7 @@ UCM 提供这些仪表板：
 | --- | --- |
 | `examples/metrics/grafana_vllm.json` | vLLM 请求延迟、令牌吞吐量、调度器状态和缓存状态 |
 | `examples/metrics/grafana_store.json` | Store 查找、加载、写出、带宽和缓存活动 |
+| `examples/metrics/grafana_gc.json` | 独立 Posix GC（`ucm-gc`）：守护进程存活、各目标用量与预算、回收活动、删除速率、因 mtime 变化保留的文件、任务超时与检查卡死检测。需要配置 `ucm-gc` 抓取任务 |
 | `examples/metrics/grafana_connector.json` | Connector 查找/加载/保存请求计数、块计数、持续时间、吞吐量和错误；最底部另附默认折叠的 `Encoder Cache Connector (EC)` 分组（展开可看全部 29 项 `ec_*` 指标） |
 
 ## 用终端查看指标

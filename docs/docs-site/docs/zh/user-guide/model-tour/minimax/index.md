@@ -63,7 +63,6 @@
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/cache"
           io_direct: false
-          posix_capacity_gb: 0
           use_gdr: false
 
     enable_event_sync: true
@@ -75,7 +74,7 @@
     ```
 
     - `Cache|Posix` 通过主机内存传输 KV 数据，并将其持久化到 `/data/ucm/cache`。
-    - `posix_capacity_gb: 0` 关闭基于容量的 Posix 垃圾回收，不会关闭文件系统写入。
+    - 磁盘容量回收由独立的 `ucm-gc` 守护进程承担，见配置参考的「Posix 容量回收（ucm-gc）」。
 
     参数定义见[配置参数](../../../reference/config-parameters.md)。
 
@@ -198,7 +197,6 @@
           store_pipeline: "Cache|Posix"
           storage_backends: "/data/ucm/cache"
           io_direct: false
-          posix_capacity_gb: 0
           use_gdr: false
 
     enable_event_sync: true
@@ -210,7 +208,7 @@
     ```
 
     - `Cache|Posix` 通过主机内存传输 KV 数据，并将其持久化到 `/data/ucm/cache`。
-    - `posix_capacity_gb: 0` 关闭基于容量的 Posix 垃圾回收，不会关闭文件系统写入。
+    - 磁盘容量回收由独立的 `ucm-gc` 守护进程承担，见配置参考的「Posix 容量回收（ucm-gc）」。
 
     参数定义见[配置参数](../../../reference/config-parameters.md)。
 

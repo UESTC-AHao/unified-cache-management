@@ -22,7 +22,6 @@ sys.modules[SPEC.name] = bw
 SPEC.loader.exec_module(bw)
 BOUNDS = (0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 5000.0, float("inf"))
 
-
 class FakeMetrics:
     """Match the destructive, disjoint-bucket C++ snapshot API."""
 
@@ -50,7 +49,6 @@ class FakeMetrics:
         self.total_ms = self.byte_count = 0
         return result
 
-
 class FakeTensor:
     def __init__(self, size):
         self.data = bytearray(size)
@@ -67,7 +65,6 @@ class FakeTensor:
     def __eq__(self, value):
         return FakeComparison(all(byte == value for byte in self.data))
 
-
 class FakeComparison:
     def __init__(self, value):
         self.value = value
@@ -77,7 +74,6 @@ class FakeComparison:
 
     def item(self):
         return self.value
-
 
 class MemoryStore:
     """Read real aligned seed pointers; distinguish cache hits from disk reads."""
@@ -152,25 +148,20 @@ class MemoryStore:
         if task is not None:
             self.metrics.complete(task * self.workload.shard_size)
 
-
 def make_fake_rows(_torch, workload, _device, count):
     return [[FakeTensor(size) for size in workload.tensor_sizes] for _ in range(count)]
-
 
 def process_success(_phase, _args, _workload, _run_id, rank, barrier, results):
     barrier.wait()
     results[rank] = rank + 1
-
 
 def process_failure(_phase, _args, _workload, _run_id, rank, barrier, _results):
     if rank == 0:
         raise SystemExit(7)
     barrier.wait()
 
-
 def process_stall(*_args):
     time.sleep(10)
-
 
 def process_metrics_success(_phase, args, workload, _run_id, rank, barrier, results):
     counts = [0] * len(results.bounds)
@@ -187,7 +178,6 @@ def process_metrics_success(_phase, args, workload, _run_id, rank, barrier, resu
         [0.001] * workload.shards,
     )
 
-
 class WorkerContext:
     """Use real spawned processes while replacing only the accelerator workload."""
 
@@ -200,7 +190,6 @@ class WorkerContext:
 
     def Process(self, *, target, args):
         return self.context.Process(target=self.target, args=args)
-
 
 class CacheBandwidthTest(unittest.TestCase):
     def setUp(self):
@@ -301,7 +290,7 @@ class CacheBandwidthTest(unittest.TestCase):
         self.assertEqual(seed["storage_backends"], load["storage_backends"])
         self.assertEqual(seed["tensor_size"], workload.shard_size)
         self.assertEqual(seed["block_size"], load["block_size"])
-        self.assertFalse(seed["posix_gc_enable"])
+        self.assertNotIn("posix_gc_enable", seed)
 
     def test_cache_hit_applies_direct_io(self):
         for direct_io in (True, False):
@@ -815,7 +804,6 @@ class CacheBandwidthTest(unittest.TestCase):
         self.assertEqual(
             {child.pid for child in multiprocessing.active_children()}, before
         )
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -49,7 +49,6 @@ DIRECT_METHODS = {
 
 BACKEND = "/data/ucm"
 
-
 class FakePath:
     """Minimal os.path stand-in; records the directories the code creates."""
 
@@ -72,14 +71,12 @@ class FakePath:
         self.existing.add(path)
         self.created.append(path)
 
-
 class FakeOs:
     def __init__(self, existing=()):
         self.path = FakePath(existing)
 
     def makedirs(self, path, exist_ok: bool = False) -> None:
         self.path.makedirs(path, exist_ok=exist_ok)
-
 
 def _load_connector_class(existing=(BACKEND,)):
     nodes = []
@@ -124,7 +121,6 @@ def _load_connector_class(existing=(BACKEND,)):
     connector_cls._test_logger = logger
     return connector_cls, factory, fake_os
 
-
 def _load_direct_class():
     """Extract the base connector's load-error bookkeeping and lookup helpers."""
     nodes = []
@@ -153,7 +149,6 @@ def _load_direct_class():
     exec(compile(module, str(CONNECTOR_PATH), "exec"), namespace)
     return namespace[DIRECT_CLASS]
 
-
 def _make_connector(
     cls,
     *,
@@ -161,9 +156,7 @@ def _make_connector(
     world_size: int = 8,
     tp_size: int = 4,
     is_mla: bool = False,
-    gc_owner: bool = False,
     per_rank_gib: int = 16,
-    posix_gb: int = 0,
     store_name: str = "UcmPipelineStore",
     module_path: Optional[str] = None,
     storage_backends: Any = BACKEND,
@@ -172,7 +165,6 @@ def _make_connector(
         "store_pipeline": "Cache|Posix",
         "share_buffer_enable": True,
         "cache_rank_capacity_gb": per_rank_gib,
-        "posix_capacity_gb": posix_gb,
     }
     if storage_backends is not None:
         connector_config["storage_backends"] = storage_backends
@@ -195,10 +187,8 @@ def _make_connector(
     conn.tp_size = tp_size
     conn.is_mla = is_mla
     conn.unique_id = "engine"
-    conn._gc_owner = gc_owner
     conn.connector_configs = [entry]
     return conn
-
 
 def _metadata(allocations: list[tuple[int, int]]) -> dict:
     """Handshake metadata keyed by (pp_rank, 0), as vLLM delivers it."""
@@ -212,18 +202,15 @@ def _metadata(allocations: list[tuple[int, int]]) -> dict:
         for rank, (start, count) in enumerate(allocations)
     }
 
-
 # --------------------------------------------------------------------------
 # stage naming / directories
 # --------------------------------------------------------------------------
-
 
 def test_stage_name_encodes_layer_allocation():
     cls, _, _ = _load_connector_class()
 
     assert cls._pp_stage_name(1, 4, 4) == "pp_1_l4-4"
     assert cls._pp_stage_name(0, 0, 2) == "pp_0_l0-2"
-
 
 def test_stage_name_separates_repartitioned_stages():
     """The 4,4,4 -> 2,4,6 case: stage 1 keeps 4 layers but starts at 2."""
@@ -234,7 +221,6 @@ def test_stage_name_separates_repartitioned_stages():
 
     assert before != after
 
-
 def test_stage_paths_creates_layer_scoped_directory():
     cls, _, fake_os = _load_connector_class()
 
@@ -242,7 +228,6 @@ def test_stage_paths_creates_layer_scoped_directory():
 
     assert paths == [f"{BACKEND}/pp_1_l4-4"]
     assert fake_os.path.created == [f"{BACKEND}/pp_1_l4-4"]
-
 
 def test_stage_paths_do_not_reuse_directory_after_repartition():
     cls, _, fake_os = _load_connector_class()
@@ -255,7 +240,6 @@ def test_stage_paths_do_not_reuse_directory_after_repartition():
         f"{BACKEND}/pp_1_l2-4",
     ]
 
-
 def test_stage_paths_is_idempotent_for_existing_directory():
     cls, _, fake_os = _load_connector_class(existing={BACKEND, f"{BACKEND}/pp_0_l0-4"})
 
@@ -265,20 +249,17 @@ def test_stage_paths_is_idempotent_for_existing_directory():
     # exist_ok=True: an already present stage directory is reused, not an error.
     assert fake_os.path.created == []
 
-
 def test_stage_paths_rejects_empty_root():
     cls, _, _ = _load_connector_class()
 
     with pytest.raises(ValueError, match="nonempty shared Posix roots"):
         cls._pp_stage_paths("", 0, 0, 4)
 
-
 def test_stage_paths_rejects_missing_root():
     cls, _, _ = _load_connector_class(existing={BACKEND})
 
     with pytest.raises(FileNotFoundError, match="does not exist"):
         cls._pp_stage_paths("/data/absent", 0, 0, 4)
-
 
 def test_stage_paths_supports_multiple_roots():
     cls, _, fake_os = _load_connector_class(existing={"/data/a", "/data/b"})
@@ -288,26 +269,21 @@ def test_stage_paths_supports_multiple_roots():
     assert paths == ["/data/a/pp_3_l6-2", "/data/b/pp_3_l6-2"]
     assert fake_os.path.created == ["/data/a/pp_3_l6-2", "/data/b/pp_3_l6-2"]
 
-
 # --------------------------------------------------------------------------
 # _configure_pp_store
 # --------------------------------------------------------------------------
 
-
 def test_configure_pp_store_splits_budget_per_stage():
     cls, _, _ = _load_connector_class()
-    conn = _make_connector(cls, pp_size=2, world_size=8, tp_size=4, posix_gb=1024)
+    conn = _make_connector(cls, pp_size=2, world_size=8, tp_size=4)
     config = copy.deepcopy(conn.connector_configs[0]["ucm_connector_config"])
 
     conn._configure_pp_store(config, 1, 4, 4)
 
     # Each stage gets 16 GiB for each of its four local workers.
     assert config["cache_buffer_capacity_gb"] == 64
-    # Disk capacity is split across all PP stages, not just the local ones.
-    assert config["posix_capacity_gb"] == 512
     assert config["storage_backends"] == [f"{BACKEND}/pp_1_l4-4"]
     assert config["local_rank_size"] == 4
-
 
 @pytest.mark.parametrize(
     "node_rank,pp_rank,local_stage_ranks", [(0, 0, 4), (0, 1, 2), (1, 1, 2), (1, 2, 4)]
@@ -328,7 +304,6 @@ def test_configure_pp_store_counts_only_stage_workers_on_the_node(
 
     assert config["local_rank_size"] == local_stage_ranks
     assert config["cache_buffer_capacity_gb"] == local_stage_ranks * 16
-
 
 def test_hla_pp_store_uses_only_its_workers_on_a_split_stage():
     cls, _, _ = _load_connector_class()
@@ -364,7 +339,6 @@ def test_hla_pp_store_uses_only_its_workers_on_a_split_stage():
     assert config["cache_buffer_capacity_gb"] == 32
     assert config["unique_id"] == "engine_pp1"
 
-
 def test_configure_pp_store_counts_odd_local_stage_workers():
     cls, _, _ = _load_connector_class()
     conn = _make_connector(cls, pp_size=5, world_size=5, tp_size=4)
@@ -377,7 +351,6 @@ def test_configure_pp_store_counts_odd_local_stage_workers():
     conn._configure_pp_store(config, 1, 8, 8)
 
     assert config["local_rank_size"] == 3
-
 
 def test_configure_pp_store_uses_stage_workers_on_middle_node():
     cls, _, _ = _load_connector_class()
@@ -393,7 +366,6 @@ def test_configure_pp_store_uses_stage_workers_on_middle_node():
     assert config["local_rank_size"] == 6
     assert config["cache_buffer_capacity_gb"] == 72
 
-
 def test_configure_pp_store_namespaces_cache_id_by_layer_allocation():
     cls, _, _ = _load_connector_class()
     conn = _make_connector(cls)
@@ -406,7 +378,6 @@ def test_configure_pp_store_namespaces_cache_id_by_layer_allocation():
     assert before["unique_id"] == "engine_pp_1_l4-4"
     assert after["unique_id"] == "engine_pp_1_l2-4"
 
-
 def test_configure_pp_store_rejects_zero_buffer_capacity():
     cls, _, _ = _load_connector_class()
     conn = _make_connector(cls, pp_size=2, world_size=8, tp_size=4, per_rank_gib=0)
@@ -415,16 +386,6 @@ def test_configure_pp_store_rejects_zero_buffer_capacity():
     with pytest.raises(ValueError, match="cache_rank_capacity_gb must be an integer"):
         conn._configure_pp_store(config, 0, 0, 4)
 
-
-def test_configure_pp_store_rejects_zero_posix_capacity():
-    cls, _, _ = _load_connector_class()
-    conn = _make_connector(cls, pp_size=4, posix_gb=3)
-    config = copy.deepcopy(conn.connector_configs[0]["ucm_connector_config"])
-
-    with pytest.raises(ValueError, match="posix_capacity_gb=3 is too small"):
-        conn._configure_pp_store(config, 0, 0, 3)
-
-
 def test_configure_pp_store_requires_storage_backends():
     cls, _, _ = _load_connector_class()
     conn = _make_connector(cls, storage_backends=None)
@@ -432,7 +393,6 @@ def test_configure_pp_store_requires_storage_backends():
 
     with pytest.raises(ValueError, match="storage_backends"):
         conn._configure_pp_store(config, 0, 0, 4)
-
 
 def test_configure_pp_store_splits_domain_budget_with_legacy_share_flag_disabled():
     cls, _, _ = _load_connector_class()
@@ -444,11 +404,9 @@ def test_configure_pp_store_splits_domain_budget_with_legacy_share_flag_disabled
 
     assert config["cache_buffer_capacity_gb"] == 4
 
-
 # --------------------------------------------------------------------------
 # get_handshake_metadata
 # --------------------------------------------------------------------------
-
 
 def test_get_handshake_metadata_is_none_without_pp():
     cls, _, _ = _load_connector_class()
@@ -456,7 +414,6 @@ def test_get_handshake_metadata_is_none_without_pp():
     conn._is_pp = False
 
     assert conn.get_handshake_metadata() is None
-
 
 def test_get_handshake_metadata_publishes_geometry_and_allocation():
     cls, _, _ = _load_connector_class()
@@ -476,11 +433,9 @@ def test_get_handshake_metadata_publishes_geometry_and_allocation():
         "layer_count": 4,
     }
 
-
 # --------------------------------------------------------------------------
 # set_xfer_handshake_metadata_pp_aware
 # --------------------------------------------------------------------------
-
 
 def test_handshake_creates_one_store_per_stage():
     cls, factory, _ = _load_connector_class()
@@ -492,7 +447,6 @@ def test_handshake_creates_one_store_per_stage():
     assert factory.call_count == 2
     assert len(conn._pp_stores) == 2
     assert conn.store is conn._pp_stores[0]
-
 
 def test_handshake_is_idempotent():
     cls, factory, _ = _load_connector_class()
@@ -508,7 +462,6 @@ def test_handshake_is_idempotent():
     assert factory.call_count == 2
     assert conn._pp_stores == first_stores
 
-
 def test_handshake_uses_configured_connector_and_module_path():
     cls, factory, _ = _load_connector_class()
     conn = _make_connector(
@@ -522,7 +475,6 @@ def test_handshake_uses_configured_connector_and_module_path():
     assert args.args[0] == "CustomStore"
     assert args.args[2] == "custom.store"
 
-
 def test_handshake_reports_missing_stage_metadata():
     cls, _, _ = _load_connector_class()
     conn = _make_connector(cls, pp_size=2)
@@ -531,7 +483,6 @@ def test_handshake_reports_missing_stage_metadata():
     # Stage 0 is complete, stage 1 never reported.
     with pytest.raises(ValueError, match=r"PP stage 1, worker coordinates zero"):
         conn.set_xfer_handshake_metadata_pp_aware(_metadata([(0, 4)]))
-
 
 def test_handshake_requires_layer_allocation():
     """Without the allocation the scheduler cannot name the stage directory."""
@@ -545,7 +496,6 @@ def test_handshake_requires_layer_allocation():
 
     assert factory.call_count == 0
 
-
 def test_handshake_keeps_layer_allocation_out_of_store_config():
     """layer_start/layer_count are scheduler inputs, not store options."""
     cls, factory, _ = _load_connector_class()
@@ -557,7 +507,6 @@ def test_handshake_keeps_layer_allocation_out_of_store_config():
     store_config = factory.call_args.args[1]
     assert "layer_start" not in store_config
     assert "layer_count" not in store_config
-
 
 def test_handshake_only_pp0_keeps_cache_pipeline():
     cls, factory, _ = _load_connector_class()
@@ -578,7 +527,6 @@ def test_handshake_only_pp0_keeps_cache_pipeline():
     assert pp1_config["block_size"] == 12289
     assert pp1_config["shard_size"] == 4096
 
-
 def test_handshake_is_noop_without_pp():
     cls, factory, _ = _load_connector_class()
     conn = _make_connector(cls, pp_size=1)
@@ -588,15 +536,12 @@ def test_handshake_is_noop_without_pp():
 
     assert factory.call_count == 0
 
-
 # --------------------------------------------------------------------------
 # Hits require every PP stage to hold the block
 # --------------------------------------------------------------------------
 
-
 def _store_with_hit(hit: int):
     return SimpleNamespace(lookup_on_prefix=lambda block_ids: hit)
-
 
 def _lookup_connector(hits: list[int]):
     """Build a connector whose stage stores report the hit indices."""
@@ -614,7 +559,6 @@ def _lookup_connector(hits: list[int]):
     connector._release_bound_async_load_event = lambda: None
     return connector
 
-
 def _direct_lookup_connector(hit: int):
     """Build a non-PP connector, which keeps the base single-store lookup."""
     cls = _load_direct_class()
@@ -624,7 +568,6 @@ def _direct_lookup_connector(hit: int):
         lookup_on_prefix=lambda store, block_ids: store.lookup_on_prefix(block_ids)
     )
     return connector
-
 
 def test_lookup_reports_the_minimum_hit_across_stages():
     connector = _lookup_connector([5, 5, 5])
@@ -638,7 +581,6 @@ def test_lookup_reports_the_minimum_hit_across_stages():
         assert connector._lookup_all_stages([b"k"] * 8) == 2
     finally:
         connector.shutdown()
-
 
 def test_lookup_queries_every_stage_in_parallel():
     hits = [5, 2, 4]
@@ -656,7 +598,6 @@ def test_lookup_queries_every_stage_in_parallel():
         connector.shutdown()
     assert connector._lookup_pool is None
 
-
 def test_lookup_misses_when_any_stage_misses():
     """PP0 holds the block, PP1 does not -> the block must not be a hit."""
     connector = _lookup_connector([7, -1])
@@ -667,7 +608,6 @@ def test_lookup_misses_when_any_stage_misses():
 
     connector = _lookup_connector([-1, 7])
     assert connector._lookup_all_stages([b"k"] * 8) == -1
-
 
 def test_lookup_stops_early_only_on_a_full_miss():
     calls: list[int] = []
@@ -706,12 +646,10 @@ def test_lookup_stops_early_only_on_a_full_miss():
     assert connector._lookup_all_stages([b"k"] * 8) == -1
     assert calls == [0]
 
-
 def test_lookup_without_pp_uses_the_single_store():
     connector = _direct_lookup_connector(3)
 
     assert connector._lookup_all_stages([b"k"] * 4) == 3
-
 
 def test_lookup_propagates_store_errors():
     """The caller records the error and treats the lookup as a miss."""
@@ -735,7 +673,6 @@ def test_lookup_propagates_store_errors():
     finally:
         connector.shutdown()
 
-
 def test_partial_stage_load_error_still_surfaces_as_a_safety_net():
     """Even with intersection a block can be evicted between lookup and load;
     that stage load error must still reach vLLM exactly once."""
@@ -749,11 +686,9 @@ def test_partial_stage_load_error_still_surfaces_as_a_safety_net():
     # vLLM consumed the report; the same block must not be reported twice.
     assert connector.get_block_ids_with_load_errors() == set()
 
-
 # --------------------------------------------------------------------------
 # CP + PP uses the layer-wise parent
 # --------------------------------------------------------------------------
-
 
 def test_cp_connector_accepts_pp_and_reaches_layerwise_parent():
     tree = ast.parse(CONNECTOR_PATH.read_text(encoding="utf-8-sig"))
@@ -800,11 +735,9 @@ def test_cp_connector_accepts_pp_and_reaches_layerwise_parent():
     with pytest.raises(ParentReached, match="layerwise parent reached"):
         namespace["CPUnderTest"](config, None)
 
-
 # --------------------------------------------------------------------------
 # Store keys follow the TP rank, not the global rank
 # --------------------------------------------------------------------------
-
 
 @pytest.mark.parametrize(
     "tp_size,global_rank,is_mla,rekeyed",
@@ -831,7 +764,6 @@ def test_store_keys_follow_tp_rank_not_global_rank(
     store_keys = connector._rank_store_block_ids(keys)
 
     assert store_keys == ([b"rank-a", b"rank-b"] if rekeyed else keys)
-
 
 def test_dspark_draft_shards_load_and_save_without_attention_hooks():
     tree = ast.parse(CONNECTOR_PATH.read_text(encoding="utf-8-sig"))
@@ -900,7 +832,6 @@ def test_dspark_draft_shards_load_and_save_without_attention_hooks():
     connector.wait_for_save()
     assert saved == list(range(60, 65))
     assert connector._dumped_layer_ids == set(range(30, 65))
-
 
 def test_dispatcher_forwards_finish_forward():
     tree = ast.parse(CONNECTOR_PATH.read_text(encoding="utf-8-sig"))

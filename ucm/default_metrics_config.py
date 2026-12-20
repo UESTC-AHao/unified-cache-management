@@ -812,17 +812,17 @@ _STORE_GAUGE_METRICS = [
     ),
     (
         "posix_store_used_bytes",
-        "Estimated logical Posix Store usage in bytes from GC sampling",
+        "Estimated logical Posix Store usage in bytes from GC sampling (exported by ucm-gc)",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (
         "posix_store_capacity_bytes",
-        "Configured logical Posix Store capacity in bytes",
+        "Logical Posix Store capacity in bytes from ucm-gc --capacity-gb (exported by ucm-gc)",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (
         "posix_store_usage_ratio",
-        "Estimated logical Posix Store usage ratio",
+        "Estimated logical Posix Store usage ratio (exported by ucm-gc)",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (
@@ -837,12 +837,12 @@ _STORE_GAUGE_METRICS = [
     ),
     (
         "posix_gc_running",
-        "Posix garbage collection state, where 1 is running and 0 is idle",
+        "Posix garbage collection state, where 1 is running and 0 is idle (exported by ucm-gc)",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (
         "posix_gc_cycle_removed_files",
-        "Files removed by the Posix GC check of the latest interval, 0 if none ran",
+        "Files removed by the Posix GC check of the latest interval, 0 if none ran (exported by ucm-gc)",
         {"multiprocess_mode": 'livemostrecent'},
     ),
     (
@@ -1672,16 +1672,13 @@ _CONNECTOR_HISTOGRAM_METRICS = [
     ),
 ]
 
-
 def _metric(name: str, documentation: str, **extra: Any) -> dict[str, Any]:
     return {"name": name, "documentation": documentation, **extra}
-
 
 def _histogram_metric(
     name: str, documentation: str, buckets: list[int | float], **extra: Any
 ) -> dict[str, Any]:
     return _metric(name, documentation, buckets=buckets, **extra)
-
 
 _STORE_METRIC_DEFINITIONS: dict[str, Any] = {
     "counter": [
@@ -1698,7 +1695,6 @@ _STORE_METRIC_DEFINITIONS: dict[str, Any] = {
     ],
 }
 
-
 _CONNECTOR_METRIC_DEFINITIONS: dict[str, Any] = {
     "counter": [
         _metric(name, documentation, **(extra[0] if extra else {}))
@@ -1714,7 +1710,6 @@ _CONNECTOR_METRIC_DEFINITIONS: dict[str, Any] = {
     ],
 }
 
-
 DEFAULT_METRICS_CONFIG: dict[str, Any] = {
     "log_interval": 5,
     "vllm_connector_prefix": "ucm:",
@@ -1724,7 +1719,6 @@ DEFAULT_METRICS_CONFIG: dict[str, Any] = {
         for kind, store_metrics in _STORE_METRIC_DEFINITIONS.items()
     },
 }
-
 
 _LINKER_METRIC_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
     "counter": [
@@ -1980,7 +1974,6 @@ _LINKER_METRIC_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-
 _HICACHE_METRIC_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
     "counter": [
         _metric(
@@ -2090,7 +2083,6 @@ _HICACHE_METRIC_DEFINITIONS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-
 # Preserve the SGLang multiprocess export names for shared KV metrics.
 _SGLANG_STORE_METRIC_DEFINITIONS = deepcopy(_STORE_METRIC_DEFINITIONS)
 for definitions in _SGLANG_STORE_METRIC_DEFINITIONS.values():
@@ -2123,10 +2115,8 @@ _DEFAULT_SGLANG_METRICS_CONFIGS = {
     "hicache": DEFAULT_SGLANG_HICACHE_METRICS_CONFIG,
 }
 
-
 def get_default_metrics_config() -> dict[str, Any]:
     return deepcopy(DEFAULT_METRICS_CONFIG)
-
 
 def get_default_sglang_metrics_config(integration: str) -> dict[str, Any]:
     try:

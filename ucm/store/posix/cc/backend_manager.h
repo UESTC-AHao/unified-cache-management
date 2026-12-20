@@ -31,12 +31,10 @@
 #include <mutex>
 #include <thread>
 #include "detail/health_tracker.h"
-#include "gc_executor.h"
 #include "space_layout.h"
 #include "type/random_block_id.h"
 
 namespace UC::PosixStore {
-
 class BackendManager {
 public:
     struct BackendAttempt {
@@ -56,7 +54,6 @@ public:
     size_t BackendCount() const { return storageBackends_.size(); }
     const std::vector<std::string>& Backends() const { return storageBackends_; }
     size_t IoTimeoutMs() const { return ioTimeoutMs_; }
-    Status RunGcOp(std::function<Status()> op) const;
     void RecordResult(const BackendAttempt& attempt, const Status& status) const;
     bool ShouldRetry(const BackendAttempt& attempt, const Status& status) const;
     Status CheckHealth() const;
@@ -73,14 +70,12 @@ private:
     std::vector<std::string> storageBackends_;
     mutable std::deque<Detail::HealthTracker> backendHealth_;
     std::atomic<bool> lookupEnabled_{true};
-    mutable GcExecutor gcExecutor_;
     std::mutex stopMutex_;
     std::condition_variable stopCv_;
     bool stop_{false};
     std::thread probeThread_;
     size_t ioTimeoutMs_{0};
 };
-
 }  // namespace UC::PosixStore
 
 #endif

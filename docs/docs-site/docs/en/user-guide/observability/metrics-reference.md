@@ -148,7 +148,7 @@ No Cache Store-specific Gauges are exported by default.
 
 Posix Store reads and writes KV data through the filesystem. Use it to understand **file-backend hits, read/write speed and capacity pressure**. The ratio of increases in `posix_lookup_hit_blocks_total` and `posix_lookup_query_blocks_total` describes only blocks actually queried at the Posix layer.
 
-For slow I/O, compare task duration with queue wait. For capacity, view logical usage alongside `posix_gc_running`. Running GC is normal reclamation activity; `posix_store_health = 0` means the circuit breaker is blocking new operations. Logical usage is estimated from GC samples and does not replace checking host filesystem free space.
+For slow I/O, compare task duration with queue wait. For capacity, view logical usage alongside `posix_gc_running`. Running GC is normal reclamation activity; `posix_store_health = 0` means the circuit breaker is blocking new operations. Logical usage is estimated from GC samples and does not replace checking host filesystem free space. The capacity and GC series come from the standalone `ucm-gc` daemon on its own endpoint (default `:9479/metrics`), labelled by `root` and `backend`, not from the serving instance; see [Posix GC metrics (ucm-gc)](#posix-gc-ucm-gc).
 
 #### Counters
 
@@ -166,12 +166,7 @@ For slow I/O, compare task duration with queue wait. For capacity, view logical 
 
 | Metric                             | Description                                                    |
 | ---------------------------------- | -------------------------------------------------------------- |
-| `ucm:posix_store_used_bytes`     | Estimated logical Posix Store usage in bytes from GC sampling  |
-| `ucm:posix_store_capacity_bytes` | Configured logical Posix Store capacity in bytes               |
-| `ucm:posix_store_usage_ratio`    | Estimated logical Posix Store usage ratio                      |
 | `ucm:posix_store_health`         | Effective circuit-breaker state: 1 is available and 0 is fused |
-| `ucm:posix_gc_running`           | Garbage collection state: 1 is running and 0 is idle           |
-| `ucm:posix_gc_cycle_removed_files` | Files removed by the GC check of the latest interval (`posix_gc_check_interval_sec`, default 30 s); 0 when no GC ran. Summed over the PP stage stores in the process |
 | `ucm:posix_hotness_pending_blocks` | Hotness backlog in blocks, summed over all Posix stores in the process: queued touches plus blocks in utime batches not yet finished, including batches held by timed-out workers; each store drops touches at 655360 |
 
 #### Histograms
@@ -184,6 +179,41 @@ For slow I/O, compare task duration with queue wait. For capacity, view logical 
 | `ucm:posix_h2s_bandwidth_gbps`          | Per-task Posix write bandwidth                                                      |
 | `ucm:posix_load_queue_wait_duration_ms` | Time a Posix Load task waits before the first worker picks it up                    |
 | `ucm:posix_dump_queue_wait_duration_ms` | Time a Posix Dump task waits before the first worker picks it up                    |
+
+
+### 1.3.1 Posix GC metrics (ucm-gc) { #posix-gc-ucm-gc }
+
+These series are exported by the standalone `ucm-gc` daemon, not by the serving instance. Each `ucm-gc` serves `GET /metrics` on `--metrics-host:--metrics-port` (default `0.0.0.0:9479`; `--metrics-port 0` disables it) in the Prometheus text format, and needs its own scrape job (see [Metrics](metrics.md)). Import `examples/metrics/grafana_gc.json` for the matching dashboard.
+
+Every series carries `root`, the `--backend` the daemon was started with. Per-target series also carry `backend`, the directory being reclaimed (for example `fawa_fa/` and `fawa_wa/` under one root), so the two FA/WA stores stay separate series. The byte series appear after a target's first sampling; until then they are absent rather than 0, so a fresh daemon does not draw a false empty store.
+
+| Metric | Type | Labels | Description |
+| --- | --- | --- | --- |
+| `ucm:posix_gc_up` | gauge | `root`, `identity` | 1 while the daemon holds the directory claim. `identity` is the holder shown when a second daemon is refused. A missing series means the daemon is down or unreachable |
+| `ucm:posix_gc_start_time_seconds` | gauge | `root` | Unix time the daemon started; a jump means it restarted |
+| `ucm:posix_gc_targets` | gauge | `root` | Directories discovered under `root` |
+| `ucm:posix_store_used_bytes` | gauge | `root`, `backend` | Estimated logical usage in bytes from GC sampling |
+| `ucm:posix_store_capacity_bytes` | gauge | `root`, `backend` | Capacity budget of this target: `--capacity-gb` split evenly across targets |
+| `ucm:posix_store_usage_ratio` | gauge | `root`, `backend` | Used / capacity. Reclamation starts at `--threshold` (0.7 by default) |
+| `ucm:posix_gc_running` | gauge | `root`, `backend` | 1 while a reclaim is running, 0 when idle |
+| `ucm:posix_gc_cycle_removed_files` | gauge | `root`, `backend` | Files removed in the latest check interval (`--check-interval`); 0 when no GC ran |
+| `ucm:posix_gc_removed_files_total` | counter | `root`, `backend` | Files removed since the daemon started |
+| `ucm:posix_gc_kept_changed_files_total` | counter | `root`, `backend` | Picked victims kept because their mtime changed before deletion (they were just hit) |
+| `ucm:posix_gc_rounds_total` | counter | `root`, `backend` | Reclaim rounds since the daemon started |
+| `ucm:posix_gc_task_timeouts_total` | counter | `root`, `backend` | Shard tasks that exceeded `--task-timeout-ms`; a steady rise means unresponsive storage |
+| `ucm:posix_gc_last_check_timestamp_seconds` | gauge | `root`, `backend` | Unix time the latest check finished. `time() - value` beyond `--check-interval` plus one round means GC is stuck |
+| `ucm:posix_gc_block_size_bytes` | gauge | `root`, `backend` | Block size this target reclaims by, from `.ucm_gc.meta` or `--block-size` |
+
+Suggested alerts:
+
+```promql
+# ucm-gc down or unreachable for 2 minutes
+absent_over_time(ucm:posix_gc_up[2m]) == 1
+# reclamation not keeping up
+max by (root, backend) (ucm:posix_store_usage_ratio) > 0.9
+# GC check stuck for 10 minutes
+time() - max by (root, backend) (ucm:posix_gc_last_check_timestamp_seconds) > 600
+```
 
 ### 1.4 YuanRong Store
 
@@ -465,10 +495,10 @@ Both results are in ms. A stable mean with a rising p95 indicates deterioration 
 Query Gauges directly, retaining individual series to identify their processes. For example, view Posix logical occupancy as a percentage:
 
 ```promql
-100 * ucm:posix_store_usage_ratio{job="vllm"}
+100 * ucm:posix_store_usage_ratio{job="ucm-gc"}
 ```
 
-A result of `80` means that series last reported 80% logical occupancy. If it remains near capacity, check `ucm:posix_gc_running` and filesystem free space to see whether reclamation keeps up with writes.
+A result of `80` means that target last reported 80% logical occupancy. These series come from the `ucm-gc` scrape job, with one series per `backend`. If usage stays near capacity, check `ucm:posix_gc_running`, `rate(ucm:posix_gc_removed_files_total[5m])` and filesystem free space to see whether reclamation keeps up with writes.
 
 ```promql
 ucm:posix_store_health{job="vllm"}

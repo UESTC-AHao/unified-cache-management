@@ -24,25 +24,24 @@
 #ifndef UNIFIEDCACHE_POSIX_STORE_CC_GC_LIVENESS_H
 #define UNIFIEDCACHE_POSIX_STORE_CC_GC_LIVENESS_H
 
+#include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <ctime>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
-#include "backend_manager.h"
 #include "status/status.h"
 
 namespace UC::PosixStore {
-
 namespace GcClock {
-
 Status Touch(const std::string& path, time_t& stamp, bool create);
 std::string LocalHostName();
 uint32_t Nonce();
-
 }  // namespace GcClock
 
 struct GcMemberInfo {
@@ -55,35 +54,48 @@ Expected<std::vector<GcMemberInfo>> ScanMembers(const std::string& dir, const st
 
 class GcHeartbeat {
 public:
-    enum class OnMissing { Recreate, Stop };
+    using TouchFn = std::function<Status(const std::string&)>;
 
     GcHeartbeat() = default;
     GcHeartbeat(const GcHeartbeat&) = delete;
     GcHeartbeat& operator=(const GcHeartbeat&) = delete;
     ~GcHeartbeat();
 
-    void Setup(const BackendManager* backendMgr,
-               std::function<std::string(const std::string&)> pathOf, size_t intervalSec,
-               OnMissing onMissing, std::string threadName = {});
+    void Setup(std::string path, size_t intervalSec, size_t opTimeoutSec,
+               std::string threadName = {}, TouchFn touch = nullptr);
     Status Start();
+    bool Lost() const { return lost_.load(std::memory_order_acquire); }
     void RequestStop();
     void Stop();
 
 private:
-    void Loop();
-    bool Refresh(bool create);
+    struct Call {
+        std::mutex mtx;
+        std::condition_variable cv;
+        bool done{false};
+        Status status{Status::OK()};
+    };
+    enum class Outcome { Ok, Failed, Gone };
 
-    const BackendManager* backendMgr_{nullptr};
-    std::function<std::string(const std::string&)> pathOf_;
+    void Loop();
+    Outcome Refresh(std::string& why);
+
+    std::string path_;
+    TouchFn touch_;
     std::string threadName_;
     size_t intervalSec_{5};
-    OnMissing onMissing_{OnMissing::Stop};
+    size_t opTimeoutSec_{1};
     std::thread worker_;
     std::mutex mtx_;
     std::condition_variable cv_;
     bool stop_{false};
+    std::atomic<bool> stopFlag_{false};
+    std::atomic<bool> lost_{false};
+    std::shared_ptr<Call> pending_;
+    std::shared_ptr<Call> inflight_;
+    size_t failures_{0};
+    std::chrono::steady_clock::time_point lastOk_{std::chrono::steady_clock::now()};
 };
-
 }  // namespace UC::PosixStore
 
 #endif

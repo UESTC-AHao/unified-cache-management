@@ -36,7 +36,6 @@ import torch
 from vllm.distributed.ec_transfer.ec_connector.base import ECConnectorRole
 
 from ucm.integration.vllm.cache_config import (
-    cache_dp_index,
     cache_rank_count,
     configure_cache_capacity,
     configure_cache_numa,
@@ -57,7 +56,6 @@ from ucm.integration.vllm.ec.common import (
 )
 from ucm.integration.vllm.request_hasher import RequestHasher
 from ucm.integration.vllm.ucm_connector import (
-    _get_store_gc_block_size,
     _get_store_io_sizes,
     _scheduler_read_unique_id,
     _worker_generate_unique_id,
@@ -72,7 +70,6 @@ if TYPE_CHECKING:
     from ucm.integration.vllm.ec.metrics import ECMetricsRecorder
 
 logger = init_logger(__name__)
-
 
 def create_ucm_ec_store(
     *,
@@ -104,12 +101,6 @@ def create_ucm_ec_store(
         layout.chunk_bytes,
         layout.chunk_bytes,
     )
-    gc_block_size = _get_store_gc_block_size(
-        str(store_config.get("store_pipeline", "")),
-        tensor_size_list,
-        store_shard_size,
-        store_block_size,
-    )
 
     parallel_config = vllm_config.parallel_config
     dp_rank = parallel_config.data_parallel_rank
@@ -119,9 +110,6 @@ def create_ucm_ec_store(
         unique_id = _scheduler_read_unique_id(prefix="ucm_ec")
     unique_id = f"{unique_id}.ec.dp{dp_rank}"
 
-    gc_owner = (
-        role == ECConnectorRole.SCHEDULER and cache_dp_index(parallel_config) == 0
-    )
     local_count = cache_rank_count(parallel_config)
 
     store_config.update(
@@ -130,7 +118,6 @@ def create_ucm_ec_store(
             "device_id": device_id,
             "local_rank_size": local_count,
             "use_gdr": False,
-            "posix_gc_enable": gc_owner,
         }
     )
     configure_cache_capacity(store_config, store="EC")
@@ -143,21 +130,17 @@ def create_ucm_ec_store(
                 "block_size": store_block_size,
             }
         )
-    elif gc_owner:
-        store_config["block_size"] = gc_block_size
 
     logger.info(
         "Creating UCM EC store %s: unique_id=%s, device_id=%s, "
-        "chunk_bytes=%s, store_block_size=%s, gc_block_size=%s",
+        "chunk_bytes=%s, store_block_size=%s",
         name,
         unique_id,
         device_id,
         layout.chunk_bytes,
         store_block_size,
-        gc_block_size,
     )
     return UcmConnectorFactoryV1.create_connector(name, store_config)
-
 
 class UCMStoreV1Adapter:
     """Item-level EC storage adapter backed by fixed-byte UCM StoreV1."""

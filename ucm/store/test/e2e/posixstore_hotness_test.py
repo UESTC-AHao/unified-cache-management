@@ -83,7 +83,6 @@ MAX_PENDING_BLOCKS = 655360
 # Directory the store actually uses; set by prepare_backend().
 backend_dir = None
 
-
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--storage-backend", default=storage_backend)
@@ -104,7 +103,6 @@ def parse_args(argv=None):
     parser.add_argument("--prefetch-batch", type=int, default=prefetch_batch)
     parser.add_argument("--idle-second", type=float, default=idle_second)
     return parser.parse_args(argv)
-
 
 def apply_args(args):
     global storage_backend
@@ -127,7 +125,6 @@ def apply_args(args):
     prefetch_batch = args.prefetch_batch
     idle_second = args.idle_second
 
-
 def create_store() -> UcmKVStoreBaseV1:
     module_path = "ucm.store.pipeline.connector"
     class_name = "UcmPipelineStore"
@@ -147,9 +144,7 @@ def create_store() -> UcmKVStoreBaseV1:
     config["posix_hotness_enable"] = True
     config["posix_hotness_concurrency"] = posix_hotness_concurrency
     # GC would delete files while they are being touched, so keep it off here.
-    config["posix_gc_enable"] = False
     return UcmConnectorFactoryV1.create_connector(class_name, config, module_path)
-
 
 def prepare_backend():
     global backend_dir
@@ -171,12 +166,10 @@ def prepare_backend():
     for i in range(16**data_dir_shard_bytes):
         os.makedirs(os.path.join(backend_dir, f"{i:0{data_dir_shard_bytes}x}"))
 
-
 def file_path(block_id):
     name = block_id.hex()
     shard = name[:data_dir_shard_bytes] if data_dir_shard_bytes > 0 else "data"
     return os.path.join(backend_dir, shard, name)
-
 
 def create_files(count, mtime_ns):
     """Creates empty block files, all with the same mtime."""
@@ -190,7 +183,6 @@ def create_files(count, mtime_ns):
         ids.append(block_id)
         paths.append(path)
     return ids, paths
-
 
 def run_store(ids, paths, old_ns):
     store = create_store()
@@ -247,14 +239,12 @@ def run_store(ids, paths, old_ns):
         )
     del store
 
-
 def run():
     prepare_backend()
     old_ns = time.time_ns() - 3600 * 10**9
     print(f"creating {block_number} files ...")
     ids, paths = create_files(block_number, old_ns)
     run_store(ids, paths, old_ns)
-
 
 if __name__ == "__main__":
     os.environ.setdefault("UC_LOGGER_LEVEL", "info")

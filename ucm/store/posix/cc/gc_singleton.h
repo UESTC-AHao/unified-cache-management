@@ -21,50 +21,43 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  * */
-#ifndef UNIFIEDCACHE_POSIX_STORE_CC_GC_CONFIG_GUARD_H
-#define UNIFIEDCACHE_POSIX_STORE_CC_GC_CONFIG_GUARD_H
+#ifndef UNIFIEDCACHE_POSIX_STORE_CC_GC_SINGLETON_H
+#define UNIFIEDCACHE_POSIX_STORE_CC_GC_SINGLETON_H
 
 #include <atomic>
-#include <map>
 #include <string>
-#include <utility>
 #include <vector>
-#include "backend_manager.h"
 #include "gc_liveness.h"
-#include "global_config.h"
 #include "status/status.h"
 
 namespace UC::PosixStore {
-
-class GcConfigGuard {
+class GcSingleton {
 public:
-    GcConfigGuard() = default;
-    GcConfigGuard(const GcConfigGuard&) = delete;
-    GcConfigGuard& operator=(const GcConfigGuard&) = delete;
-    ~GcConfigGuard();
+    GcSingleton() = default;
+    GcSingleton(const GcSingleton&) = delete;
+    GcSingleton& operator=(const GcSingleton&) = delete;
+    ~GcSingleton();
 
-    Status Setup(const Config& config, const BackendManager* backendMgr);
+    Status Setup(const std::string& backend, size_t heartbeatIntervalSec,
+                 size_t staleThresholdSec);
+
+    static size_t RefreshTimeoutSec(size_t staleThresholdSec);
+
+    void Release();
+
+    const std::string& Identity() const { return identity_; }
+
+    bool Lost() const { return heartbeat_.Lost(); }
 
 private:
-    static std::vector<std::pair<std::string, std::string>> Entries(const Config& config);
-    static std::string Serialize(const Config& config);
-    static std::map<std::string, std::string> Parse(const std::string& content);
-    static std::vector<std::string> Diff(const std::string& mine, const std::string& published);
-
-    Status Join(const std::string& payload);
-    Status Publish(const std::string& payload) const;
-    Status Verify(const std::string& payload) const;
-    Status Compare(const std::string& payload, const std::string& published) const;
-    Expected<std::string> ReadPublished() const;
+    Status Claim();
     Status AcquireGate();
     void ReleaseGate();
-    Expected<size_t> CountLiveMembers() const;
+    Expected<std::vector<std::string>> LiveMembers() const;
     Status RegisterMember();
     void UnregisterMember() const;
 
-    const BackendManager* backendMgr_{nullptr};
     std::string backend_;
-    std::string configPath_;
     std::string gateDir_;
     std::string membersDir_;
     std::string checkTimePath_;
@@ -76,7 +69,6 @@ private:
     std::atomic<bool> registered_{false};
     GcHeartbeat heartbeat_;
 };
-
-}  // namespace UC::PosixStore
+}
 
 #endif

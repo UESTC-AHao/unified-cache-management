@@ -15,7 +15,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
 def load_cpu_module(relative_path, **bindings):
     path = ROOT / relative_path
     source = ast.parse(path.read_text(encoding="utf-8"))
@@ -31,11 +30,9 @@ def load_cpu_module(relative_path, **bindings):
     exec(compile(source, str(path), "exec"), module.__dict__)
     return module
 
-
 cache_config = load_cpu_module(
     "ucm/integration/vllm/cache_config.py", get_cache_device_family=lambda: "unknown"
 )
-
 
 def connector_type():
     path = ROOT / "ucm/integration/vllm/ucm_connector.py"
@@ -49,11 +46,9 @@ def connector_type():
     )
     return type("DumpSelection", (), {name: namespace[name] for name in names})
 
-
 @pytest.fixture(autouse=True)
 def clear_logger():
     cache_config.logger.reset_mock()
-
 
 @pytest.mark.parametrize(
     "platform", ["ascend", "ascend-a3", "ascend-a5", "cuda", "maca", "musa", "simu"]
@@ -121,7 +116,6 @@ def test_native_build_selects_cache_sources_and_matching_tests(
     assert result.returncode == 0, result.stdout + result.stderr
     assert "CACHE_SOURCES_VALIDATED" in result.stdout
 
-
 @pytest.mark.parametrize(
     "platform", ["ascend", "ascend-a3", "ascend-a5", "cuda", "maca", "musa", "simu"]
 )
@@ -146,7 +140,6 @@ def test_p2p_build_does_not_enable_unsupported_a5(platform, tmp_path):
         platform in {"ascend", "ascend-a3", "simu"}
     )
 
-
 def test_native_cache_tests_cover_partitioned_implementation():
     directory = ROOT / "ucm/store/test/case/cache"
     cc_tests = list(directory.glob("*.cc"))
@@ -154,7 +147,6 @@ def test_native_cache_tests_cover_partitioned_implementation():
     assert not cc_tests
     assert v2_tests
     assert all("cache/cc/" not in path.read_text(encoding="utf-8") for path in v2_tests)
-
 
 @pytest.mark.parametrize(
     "platform", ["ascend", "ascend-a3", "ascend-a5", "cuda", "maca", "musa", "simu"]
@@ -175,7 +167,6 @@ def test_cache2_applies_capacity_and_numa_on_all_platforms(platform, monkeypatch
     device.get_numa_node.assert_called_once_with(0)
     cache_config.logger.warning_once.assert_not_called()
 
-
 def parallel(**kwargs):
     return NS(
         **dict(
@@ -193,12 +184,10 @@ def parallel(**kwargs):
         )
     )
 
-
 def vllm_config(*, is_moe=True, **parallel_kwargs):
     return NS(
         parallel_config=parallel(**parallel_kwargs), model_config=NS(is_moe=is_moe)
     )
-
 
 @pytest.mark.parametrize(
     "family,ranks,capacity",
@@ -239,12 +228,10 @@ def test_cache_capacity_uses_device_default_and_warns_on_old_key(
     assert clean_config["cache_buffer_capacity_gb"] == capacity
     cache_config.logger.warning_once.assert_not_called()
 
-
 def test_cache_capacity_depends_on_domain_workers():
     config = {"local_rank_size": 2, "cache_rank_capacity_gb": 10}
     cache_config.configure_cache_capacity(config)
     assert config["cache_buffer_capacity_gb"] == 20
-
 
 @pytest.mark.parametrize("capacity", [True, False, 0, -1, 2.0, "10"])
 def test_cache_capacity_rejects_invalid_per_rank_values(capacity):
@@ -252,13 +239,11 @@ def test_cache_capacity_rejects_invalid_per_rank_values(capacity):
     with pytest.raises(ValueError, match="cache_rank_capacity_gb must be an integer"):
         cache_config.configure_cache_capacity(config)
 
-
 @pytest.mark.parametrize("store", ["FA", "WA"])
 def test_fawa_requires_at_least_two_gib_per_rank(store):
     config = {"local_rank_size": 4, "cache_rank_capacity_gb": 1}
     with pytest.raises(ValueError, match=f"integer >= 2 for the {store} store"):
         cache_config.configure_cache_capacity(config, store=store)
-
 
 @pytest.mark.parametrize("family", ["A2", "A3", "A5", "CUDA", "unknown"])
 @pytest.mark.parametrize("explicit_none", [False, True])
@@ -285,13 +270,11 @@ def test_ec_capacity_defaults_to_three_gib_on_all_devices(
     )
     cache_config.logger.warning_once.assert_called_once()
 
-
 @pytest.mark.parametrize("store,capacity", [("KV", 60), ("FA", 32), ("WA", 28)])
 def test_cache_capacity_applies_fawa_split_before_multiplying(store, capacity):
     config = {"local_rank_size": 4, "cache_rank_capacity_gb": 15}
     cache_config.configure_cache_capacity(config, store=store)
     assert config["cache_buffer_capacity_gb"] == capacity
-
 
 @pytest.mark.parametrize(
     "device_id,pipeline,logged",
@@ -323,57 +306,27 @@ def test_cache_capacity_logs_worker_identity_and_domain_budget(
     else:
         cache_config.logger.info.assert_not_called()
 
-
-@pytest.mark.parametrize(
-    "role,dp_index,owner",
-    [("scheduler", 0, True), ("scheduler", 3, False), ("worker", 0, False)],
-)
-def test_posix_gc_owner_uses_original_dp_index(role, dp_index, owner):
-    path = ROOT / "ucm/integration/vllm/ucm_connector.py"
-    method = next(
-        node
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.FunctionDef) and node.name == "_gc_owner"
-    )
-    namespace = {
-        "KVConnectorRole": NS(SCHEDULER="scheduler"),
-        "cache_dp_index": cache_config.cache_dp_index,
-    }
-    exec(
-        compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"),
-        namespace,
-    )
-    connector = NS(
-        _role=role,
-        _vllm_config=NS(
-            parallel_config=NS(data_parallel_rank=0, data_parallel_index=dp_index)
-        ),
-    )
-    assert namespace["_gc_owner"].fget(connector) is owner
-
+def test_fawa_store_config_carries_no_in_instance_gc_settings():
     path = ROOT / "ucm/integration/vllm/hma_connector.py"
     method = next(
         node
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.FunctionDef) and node.name == "_base_store_config"
     )
-    namespace.update(copy=copy, Optional=Optional)
+    namespace = {"copy": copy, "Optional": Optional}
     exec(
         compile(ast.Module(body=[method], type_ignores=[]), str(path), "exec"),
         namespace,
     )
     hma = type(
-        "HMAConnector",
-        (),
-        {
-            "_gc_owner": namespace["_gc_owner"],
-            "_base_store_config": namespace["_base_store_config"],
-        },
+        "HMAConnector", (), {"_base_store_config": namespace["_base_store_config"]}
     )()
     hma.__dict__.update(
-        vars(connector),
         connector_configs=[
-            {"ucm_connector_name": "UcmPipelineStore", "ucm_connector_config": {}}
+            {
+                "ucm_connector_name": "UcmPipelineStore",
+                "ucm_connector_config": {"posix_capacity_gb": 100},
+            }
         ],
         is_mla=False,
         unique_id="test",
@@ -381,8 +334,8 @@ def test_posix_gc_owner_uses_original_dp_index(role, dp_index, owner):
     )
     for store in ("fa", "wa"):
         _, _, config = hma._base_store_config(store)
-        assert config["posix_gc_enable"] is owner
-
+        assert "posix_gc_enable" not in config
+        assert config["posix_capacity_gb"] == 100
 
 @pytest.mark.parametrize("world,local,count", [(8, 8, 8), (16, 8, 8), (8, 16, 8)])
 def test_cache_domain_counts_only_local_workers(world, local, count):
@@ -393,12 +346,10 @@ def test_cache_domain_counts_only_local_workers(world, local, count):
         == count
     )
 
-
 def test_affinity_and_device_id_work_without_parallel_geometry():
     config = {}
     cache_config.configure_cache_numa(config, NS(get_numa_node=lambda _: 6), 5)
     assert config == {"cache_detected_numa_node": 6, "cache_fallback_numa_rank": 5}
-
 
 def test_disabled_numa_binding_skips_device_probe():
     config = {"cache_numa_binding_enable": False}
@@ -408,7 +359,6 @@ def test_disabled_numa_binding_skips_device_probe():
 
     device.get_numa_node.assert_not_called()
     assert config == {"cache_numa_binding_enable": False}
-
 
 @pytest.fixture
 def npu_device(monkeypatch):
@@ -425,7 +375,6 @@ def npu_device(monkeypatch):
     monkeypatch.setitem(sys.modules, "vllm_ascend.utils", ascend_utils)
     device_module = load_cpu_module("ucm/integration/vllm/device.py")
     return device_module.NpuDevice(), platforms.current_platform, ascend_utils
-
 
 @pytest.mark.parametrize(
     "device_type,is_cuda,ascend_module,family",
@@ -451,7 +400,6 @@ def test_device_family_detection(
         monkeypatch.setitem(sys.modules, ascend_module, module)
     assert device.get_numa_node.__globals__["get_cache_device_family"]() == family
 
-
 def test_failed_device_probe_does_not_disable_a5_numa_or_capacity(npu_device):
     device, platform, ascend_utils = npu_device
     platform.device_type = "npu"
@@ -468,7 +416,6 @@ def test_failed_device_probe_does_not_disable_a5_numa_or_capacity(npu_device):
     assert device.get_numa_node(0) == 3
     device._get_topo_numa_node.assert_called_once_with(0)
     assert get_family() == "A5"
-
 
 def test_950dt_numa_uses_topo_affinity_for_all_eight_npus(npu_device):
     device, platform, _ = npu_device
@@ -494,7 +441,6 @@ def test_950dt_numa_uses_topo_affinity_for_all_eight_npus(npu_device):
         tuple(call.args[0]) for call in device._execute_command.call_args_list
     } == set(commands)
 
-
 @pytest.mark.parametrize(
     "affinity,expected",
     [("96, 97-98", 1), ("96,288", None), ("96,99", None), ("NA", None)],
@@ -516,7 +462,6 @@ def test_950dt_numa_uses_visible_device_map_if_conversion_fails(
 
     assert device.get_numa_node(0) == expected
 
-
 def test_non_a5_numa_keeps_pci_probe(npu_device, monkeypatch):
     device, _, ascend_utils = npu_device
     ascend_utils.get_ascend_device_type.return_value = NS(name="A2")
@@ -532,7 +477,6 @@ def test_non_a5_numa_keeps_pci_probe(npu_device, monkeypatch):
     device._get_pcie_info.assert_called_once_with(device_map)
     device._get_numa_info.assert_called_once_with(device_map)
     device._execute_command.assert_not_called()
-
 
 @pytest.mark.parametrize("affinity", [None, 6])
 @pytest.mark.parametrize(
@@ -559,7 +503,6 @@ def test_round_robin_numa_spreads_sixteen_devices_across_all_nodes(
     for dp in range(8):
         assert selected_nodes[2 * dp] != selected_nodes[2 * dp + 1]
 
-
 def test_numa_fallback_resolves_physical_device_id_when_platform_exposes_it(
     monkeypatch,
 ):
@@ -577,7 +520,6 @@ def test_numa_fallback_resolves_physical_device_id_when_platform_exposes_it(
     cache_config.configure_cache_numa(config, NS(get_numa_node=lambda _: None), 1)
     assert config == {"cache_fallback_numa_rank": 7}
 
-
 @pytest.mark.parametrize("affinity", [None, 6])
 def test_invalid_device_id_warns_and_clears_fallback_rank(affinity):
     config = {"cache_fallback_numa_rank": 4}
@@ -588,7 +530,6 @@ def test_invalid_device_id_warns_and_clears_fallback_rank(affinity):
         {} if affinity is None else {"cache_detected_numa_node": affinity}
     )
     cache_config.logger.warning.assert_called_once()
-
 
 @pytest.mark.parametrize("worker", [False, True])
 @pytest.mark.parametrize("is_moe,local_dp_size", [(True, 2), (False, 1)])
@@ -616,13 +557,11 @@ def test_ec_store_configures_capacity_and_local_geometry(
         "UcmKVStoreBaseV1": object,
         "ECConnectorRole": roles,
         "UcmConnectorFactoryV1": NS(create_connector=factory),
-        "cache_dp_index": cache_config.cache_dp_index,
         "cache_rank_count": cache_config.cache_rank_count,
         "configure_cache_capacity": cache_config.configure_cache_capacity,
         "configure_cache_numa": cache_config.configure_cache_numa,
         "create_device": lambda: device,
         "_get_store_io_sizes": lambda shard, block: (shard, block),
-        "_get_store_gc_block_size": lambda _pipeline, _sizes, _shard, block: block,
         "_scheduler_read_unique_id": lambda prefix: "engine",
         "_worker_generate_unique_id": lambda prefix: "engine",
         "logger": Mock(),
@@ -651,17 +590,15 @@ def test_ec_store_configures_capacity_and_local_geometry(
     assert config["cache_buffer_capacity_gb"] == expected
     assert cache_config.logger.info.called is worker
     assert config["local_rank_size"] == 4
-    gc_owner = not worker and dp_index == 0
-    assert config["posix_gc_enable"] is gc_owner
+    assert "posix_gc_enable" not in config
     assert config["unique_id"] == "engine.ec.dp0"
-    assert config.get("block_size") == (4096 if worker or gc_owner else None)
+    assert config.get("block_size") == (4096 if worker else None)
     if worker:
         assert config["cache_detected_numa_node"] == 6
         assert config["tensor_size_list"] == [4096]
     else:
         assert "cache_detected_numa_node" not in config
     factory.assert_called_once()
-
 
 @pytest.mark.parametrize("size", [1, 4, 8, 16])
 @pytest.mark.parametrize("start,length", [(0, 0), (0, 512), (3, 2), (7, 79), (16, 1)])
@@ -683,14 +620,12 @@ def test_mla_dump_absolute_ownership_and_complete_coverage(size, start, length):
         selected.extend(rows)
     assert sorted(selected) == keys
 
-
 def test_gqa_keeps_rank_specific_records_instead_of_tp_striping():
     connector = connector_type()()
     connector.is_mla, connector.tp_rank, connector.tp_size = False, 7, 8
     assert connector._get_rank_dump_blocks(
         NS(dump_block_ids=([b"a", b"b"], [4, 5]))
     ) == ([b"a", b"b"], [4, 5])
-
 
 def test_mla_owner_is_stable_across_replay_chunks():
     connector = connector_type()()
@@ -700,7 +635,6 @@ def test_mla_owner_is_stable_across_replay_chunks():
     for start, end in [(0, 7), (7, 31), (31, 78)]:
         chunked.extend(list(range(start, end))[connector._get_mla_dump_slice(start)])
     assert chunked == complete
-
 
 def test_wa_tail_blocks_follow_whole_key_rows():
     import numpy as np

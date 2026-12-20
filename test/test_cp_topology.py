@@ -21,7 +21,6 @@ exec(
 )
 CPTopology = namespace["CPTopology"]
 
-
 class TopologyTests(unittest.TestCase):
     def test_glm_full_grid_has_32_not_64_shards(self):
         topology = CPTopology(16, 2, 32, True)
@@ -60,7 +59,6 @@ class TopologyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             topology.local_keys(list(range(64)), 32, [1, 2])
 
-
 class HashNamespaceTests(unittest.TestCase):
     def test_interleave_isolates_pure_dcp_and_pcp_namespaces(self):
         node = next(
@@ -92,7 +90,6 @@ class HashNamespaceTests(unittest.TestCase):
             self.assertNotEqual(meta(pcp, dcp, 1), meta(pcp, dcp, 2))
         self.assertIn(":cp_v2:pcp=2:interleave=2:", meta(2, 2, 2))
         self.assertEqual(meta(1, 1, 1), meta(1, 1, 2))
-
 
 class ConnectorMethodsTests(unittest.TestCase):
     """Execute the real mapping/lookup methods without importing torch or vLLM."""
@@ -201,7 +198,6 @@ class ConnectorMethodsTests(unittest.TestCase):
         keys = list(range(12))
         self.assertEqual(keys[worker._get_mla_dump_slice(3)], keys)
 
-
 class PPCombinationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -278,12 +274,10 @@ class PPCombinationTests(unittest.TestCase):
         config = dict(
             storage_backends="/shared",
             cache_rank_capacity_gb=10,
-            posix_capacity_gb=100,
         )
         worker._configure_pp_store(config, 1, 20, 18)
         self.assertEqual(config["local_rank_size"], 8)
         self.assertEqual(config["cache_buffer_capacity_gb"], 80)
-        self.assertEqual(config["posix_capacity_gb"], 50)
         self.assertEqual(config["storage_backends"], ["/stage1/20/18"])
 
     def test_pp_without_pcp_budget_preserved(self):
@@ -346,7 +340,6 @@ class PPCombinationTests(unittest.TestCase):
     ):
         worker = self.worker()
         worker._is_pp = True
-        worker._gc_owner = False
         worker.connector_configs = [
             {
                 "ucm_connector_name": "fake",
@@ -433,7 +426,6 @@ class PPCombinationTests(unittest.TestCase):
             and any(isinstance(n, ast.Raise) for n in ast.walk(node))
         ]
         self.assertEqual(guards, [])
-
 
 class ObjectOwnerTests(unittest.TestCase):
     @classmethod
@@ -523,7 +515,6 @@ class ObjectOwnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CPTopology(4, 2, 2, True).dump_replica(4, 0)
 
-
 class SyncLoadPatchTests(unittest.TestCase):
     def test_metadata_and_wrapper_preserve_load_semantics(self):
         import sys
@@ -603,7 +594,6 @@ class SyncLoadPatchTests(unittest.TestCase):
                 self.assertIs(scheduler.schedule(), output)
                 self.assertEqual(output.has_sync_kv_loads, expected)
 
-
 class LayerLoadWaitTests(unittest.TestCase):
     def test_wait_consumes_task_before_counting_loaded_bytes(self):
         import time
@@ -653,7 +643,6 @@ class LayerLoadWaitTests(unittest.TestCase):
         self.assertEqual(worker.load_tasks, {})
         namespace["wait_for_layer_load"](worker, "layer")
         wait.assert_called_once_with(task)
-
 
 class DCPRecoveryTests(unittest.TestCase):
     def test_keys_cover_entire_logical_block_and_keep_shard_order(self):
@@ -740,7 +729,6 @@ class DCPRecoveryTests(unittest.TestCase):
                         ),
                         mla and dcp == 1,
                     )
-
 
 if __name__ == "__main__":
     unittest.main()

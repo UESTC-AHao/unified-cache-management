@@ -211,6 +211,7 @@ UCM provides these dashboards:
 | `examples/metrics/grafana_vllm.json` | vLLM request latency, token throughput, scheduler state, cache state, Store health, and probe trends |
 | `examples/metrics/grafana_connector.json` | Connector aggregate bandwidth, common interface duration, and Layerwise load duration |
 | `examples/metrics/grafana_store.json` | Cache, Mooncake, Posix Store and ASUStore performance metrics grouped by Store |
+| `examples/metrics/grafana_gc.json` | Standalone Posix GC daemon (`ucm-gc`); scrape each daemon at `:9479/metrics` |
 
 The `job` selector defaults to **All**. UCM dashboards also provide Aggregated/Per Worker views and a `worker_rank` filter.
 In the Store dashboard, Cache, Posix, and AsuStore are expanded by default, while Mooncake is collapsed.

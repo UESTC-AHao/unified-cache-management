@@ -115,7 +115,7 @@ metrics_config_path: /etc/ucm/metrics_configs.yaml
 rate(ucm:my_events_total[5m])
 ```
 
-为直方图计算分位数时使用 bucket，聚合保留 `le`。PromQL 的其他口径见[指标参考](../user-guide/observability/metrics-reference.md)。需要可视化时更新与职责对应的 `grafana_connector.json`、`grafana_store.json` 或 `grafana_vllm.json`，并检查已有模型、实例和 worker 选择器。
+为直方图计算分位数时使用 bucket，聚合保留 `le`。PromQL 的其他口径见[指标参考](../user-guide/observability/metrics-reference.md)。需要可视化时更新与职责对应的 `grafana_connector.json`、`grafana_store.json` 或 `grafana_vllm.json`，并检查已有模型、实例和 worker 选择器。Posix GC 相关序列是例外：由独立的 `ucm-gc` 守护进程在 `ucm/store/posix/cc/gcd/gc_metrics_server.cc` 中自行渲染，并在自己的端点导出。新增一项时，在 `shard_gc.h` 的 `GcStats` 中加字段，在 `RenderPrometheus` 中加一行，并更新 `grafana_gc.json`；面板查询了守护进程未导出的序列时，`test/test_gc_dashboard.py` 会失败。
 
 源码依次阅读 `ucm/metrics_config.py`、`ucm/metrics_dispatcher.py`、`ucm/integration/vllm/ucm_connector.py` 和 `ucm/integration/vllm/metrics.py`。指标采集部署见[用户指南](../user-guide/observability/metrics.md)。
 

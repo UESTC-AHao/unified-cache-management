@@ -64,7 +64,7 @@
 
     If you chose a standard engine image, follow the [installation instructions](../../quick_start/index.md#vllm-ascend-wheel) in the **P container** to install UCM for A5 and vLLM-Ascend 0.30.0. Skip installation if the image already includes UCM.
 
-    Create `/workspace/ucm.yaml`. `Cache|Posix` writes to `/data/ucm/glm53flash` on P. D does not need access to this directory. Adjust `posix_capacity_gb` to your disk budget. The example uses 10240 GiB.
+    Create `/workspace/ucm.yaml`. `Cache|Posix` writes to `/data/ucm/glm53flash` on P. D does not need access to this directory. Set the disk budget on `ucm-gc` with `--capacity-gb` (for example 10240 GiB); see "Posix capacity reclamation (ucm-gc)" in the [configuration reference](../../../reference/config-parameters.md).
 
     ```bash
     mkdir -p /workspace/storage/glm53flash
@@ -74,7 +74,6 @@
         ucm_connector_config:
           store_pipeline: "Cache|Posix"
           storage_backends: "/workspace/storage/glm53flash"
-          posix_capacity_gb: 10240
           posix_io_engine: "psync"
           posix_data_trans_concurrency: 32
     EOF

@@ -115,7 +115,7 @@ For example, query the Counter rate:
 rate(ucm:my_events_total[5m])
 ```
 
-Use buckets for histogram quantiles and preserve `le` when aggregating. See [metric semantics](../user-guide/observability/metrics-reference.md) for other queries. For dashboards, update the appropriate `grafana_connector.json`, `grafana_store.json` or `grafana_vllm.json`, retaining model, instance and worker selectors.
+Use buckets for histogram quantiles and preserve `le` when aggregating. See [metric semantics](../user-guide/observability/metrics-reference.md) for other queries. For dashboards, update the appropriate `grafana_connector.json`, `grafana_store.json` or `grafana_vllm.json`, retaining model, instance and worker selectors. Posix GC series are the exception: the standalone `ucm-gc` daemon renders them itself in `ucm/store/posix/cc/gcd/gc_metrics_server.cc` and serves them on its own endpoint. To add one, extend `GcStats` in `shard_gc.h`, add a row to `RenderPrometheus`, and update `grafana_gc.json`; `test/test_gc_dashboard.py` fails if the dashboard queries a series the daemon does not export.
 
 Read `ucm/metrics_config.py`, `ucm/metrics_dispatcher.py`, `ucm/integration/vllm/ucm_connector.py` and `ucm/integration/vllm/metrics.py` in order. Collection setup belongs in the [user guide](../user-guide/observability/metrics.md).
 

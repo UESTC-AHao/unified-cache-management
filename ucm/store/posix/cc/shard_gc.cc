@@ -23,15 +23,14 @@
  * */
 #include "shard_gc.h"
 #include <algorithm>
+#include <chrono>
 #include <unordered_map>
 #include "logger/logger.h"
 #include "metrics_api.h"
 #include "thread/cpu_affinity.h"
 
 namespace UC::PosixStore {
-
 namespace {
-
 // Every collector in the process. PP schedulers run one Posix store, and so one collector, per
 // stage, and they all write the same gauge, so each report sums the latest interval of all
 // collectors instead of letting one stage's 0 overwrite another's count.
@@ -79,10 +78,15 @@ void FinishTask(const ShardTaskContext& ctx, const std::function<void(ShardTaskR
         ctx.waiter->Done();
     }
 }
-
 }  // namespace
 
 ShardGarbageCollector::~ShardGarbageCollector() { StopBackgroundCheck(); }
+
+GcStats ShardGarbageCollector::Stats() const
+{
+    std::lock_guard<std::mutex> lock(statsMtx_);
+    return stats_;
+}
 
 Status ShardGarbageCollector::ValidateAndInitCapacity()
 {
@@ -116,8 +120,6 @@ Status ShardGarbageCollector::Setup(const SpaceLayout* layout, const BackendMana
     config_ = config;
     auto s = ValidateAndInitCapacity();
     if (s.Failure()) { return s; }
-    leaseEnable_ = config_.posixGcCrossInstanceLock;
-    if (leaseEnable_) { lease_.Setup(config_, backendMgr_); }
     Register(&lastIntervalRemoved_);
     auto success = gcPool_.SetWorkerFn([this](ShardTaskContext& ctx, auto&) { ProcessTask(ctx); })
                        .SetWorkerTimeoutFn(
@@ -148,7 +150,6 @@ void ShardGarbageCollector::StopBackgroundCheck()
     gcCheckCv_.notify_all();
     if (gcCheckWorker_.joinable()) { gcCheckWorker_.join(); }
     Unregister(&lastIntervalRemoved_);
-    if (leaseEnable_) { lease_.RequestStop(); }
 }
 
 void ShardGarbageCollector::GCCheckLoop()
@@ -159,30 +160,18 @@ void ShardGarbageCollector::GCCheckLoop()
     }
     while (!stop_.load()) {
         cycleRemoved_ = 0;
-        if (!leaseEnable_) {
-            RunGcCycle();
-        } else {
-            switch (lease_.TryAcquire()) {
-                case GcLease::Acquisition::Acquired:
-                    RunGcCycle();
-                    lease_.Release();
-                    break;
-                case GcLease::Acquisition::HeldByPeer:
-                    UC_INFO("Another instance holds the GC lock; skipping this cycle.");
-                    break;
-                case GcLease::Acquisition::Unavailable:
-                    UC_WARN(
-                        "GC lock is unusable; skipping this cycle. Capacity will not be "
-                        "reclaimed until this is resolved.");
-                    break;
-            }
-        }
-        // Reported once per check interval, and 0 when no GC ran (not triggered, or a peer holds
-        // the lock), so the gauge shows what each interval removed and never a stale older value.
-        // The value is summed over every collector in the process, one per PP stage.
+        RunGcCycle();
         lastIntervalRemoved_.store(cycleRemoved_, std::memory_order_relaxed);
         UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_cycle_removed_files"),
                                  static_cast<double>(ProcessRemoved()));
+        {
+            std::lock_guard<std::mutex> lock(statsMtx_);
+            stats_.lastIntervalRemovedFiles = cycleRemoved_;
+            stats_.lastCheckTimestampSeconds =
+                std::chrono::duration<double>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count();
+        }
         {
             std::unique_lock<std::mutex> lock(gcCheckMtx_);
             gcCheckCv_.wait_for(lock, std::chrono::seconds(config_.posixGcCheckIntervalSec),
@@ -199,21 +188,26 @@ void ShardGarbageCollector::RunGcCycle()
             trigger);
     int rounds = 0;
     const bool gcRunning = trigger;
-    if (gcRunning) { UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 1.0); }
+    if (gcRunning) {
+        UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 1.0);
+        std::lock_guard<std::mutex> lock(statsMtx_);
+        stats_.running = true;
+    }
     while (!stop_.load() && trigger) {
-        if (leaseEnable_ && !lease_.HoldsLock()) {
-            UC_WARN(
-                "Lost the GC lock after {} round(s); a peer has taken over. Stopping this "
-                "drain to avoid concurrent reclamation.",
-                rounds);
-            break;
-        }
         bool gcLimited = Execute();
         rounds++;
+        {
+            std::lock_guard<std::mutex> lock(statsMtx_);
+            ++stats_.roundsTotal;
+        }
         if (gcLimited) { continue; }
         std::tie(trigger, avgFilesPerShard, threshold) = ShouldTrigger();
     }
-    if (gcRunning) { UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 0.0); }
+    if (gcRunning) {
+        UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_gc_running"), 0.0);
+        std::lock_guard<std::mutex> lock(statsMtx_);
+        stats_.running = false;
+    }
     if (rounds > 0) {
         UC_INFO("GC completed: rounds={}, removed={}, avgFiles/shard={}, threshold={}", rounds,
                 cycleRemoved_, avgFilesPerShard, threshold);
@@ -332,9 +326,16 @@ std::tuple<bool, size_t, size_t> ShardGarbageCollector::ShouldTrigger()
     UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_store_used_bytes"), usedBytes);
     UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_store_capacity_bytes"),
                              static_cast<double>(capacityBytes_));
-    UC::Metrics::UpdateStats(
-        NAME_TO_METRIC_ID("posix_store_usage_ratio"),
-        capacityBytes_ == 0 ? 0.0 : usedBytes / static_cast<double>(capacityBytes_));
+    const auto usageRatio =
+        capacityBytes_ == 0 ? 0.0 : usedBytes / static_cast<double>(capacityBytes_);
+    UC::Metrics::UpdateStats(NAME_TO_METRIC_ID("posix_store_usage_ratio"), usageRatio);
+    {
+        std::lock_guard<std::mutex> lock(statsMtx_);
+        stats_.sampled = true;
+        stats_.usedBytes = usedBytes;
+        stats_.capacityBytes = static_cast<double>(capacityBytes_);
+        stats_.usageRatio = usageRatio;
+    }
     return {avgFilesPerShard >= threshold, avgFilesPerShard, threshold};
 }
 
@@ -345,6 +346,10 @@ void ShardGarbageCollector::OnTaskTimeout(const ShardTaskContext& ctx, ssize_t t
         "Giving up this shard for this round; a replacement worker is started.",
         ctx.type == ShardTaskContext::Type::SAMPLE ? "sample" : "recycle", ctx.shard,
         config_.posixGcTaskTimeoutMs, tid);
+    {
+        std::lock_guard<std::mutex> lock(statsMtx_);
+        ++stats_.taskTimeoutsTotal;
+    }
     std::optional<BackendManager::BackendAttempt> attempt;
     {
         std::lock_guard<std::mutex> lock(ctx.result->attemptMutex);
@@ -377,9 +382,16 @@ void ShardGarbageCollector::ReportRemoved(
     const std::vector<std::shared_ptr<ShardTaskResult>>& results)
 {
     size_t changed = 0;
+    size_t removed = 0;
     for (const auto& result : results) {
         cycleRemoved_ += result->removed;
+        removed += result->removed;
         changed += result->changed;
+    }
+    {
+        std::lock_guard<std::mutex> lock(statsMtx_);
+        stats_.removedFilesTotal += removed;
+        stats_.keptChangedFilesTotal += changed;
     }
     if (changed == 0) { return; }
     UC_INFO("GC kept {} file(s) whose mtime changed after they were picked.", changed);
@@ -437,5 +449,4 @@ void ShardGarbageCollector::ProcessTask(ShardTaskContext& ctx)
         result.candidates = std::move(candidates);
     });
 }
-
 }  // namespace UC::PosixStore

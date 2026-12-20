@@ -35,7 +35,7 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-#include "gc_lease.h"
+#include "backend_manager.h"
 #include "global_config.h"
 #include "space_layout.h"
 #include "status/status.h"
@@ -43,6 +43,19 @@
 #include "thread/thread_pool.h"
 
 namespace UC::PosixStore {
+struct GcStats {
+    bool sampled{false};
+    double usedBytes{0.0};
+    double capacityBytes{0.0};
+    double usageRatio{0.0};
+    bool running{false};
+    uint64_t lastIntervalRemovedFiles{0};
+    uint64_t removedFilesTotal{0};
+    uint64_t keptChangedFilesTotal{0};
+    uint64_t roundsTotal{0};
+    uint64_t taskTimeoutsTotal{0};
+    double lastCheckTimestampSeconds{0.0};
+};
 
 // Result of one GC shard task. The task owns it, so a worker that returns after its task timed
 // out writes here instead of into the GC round, which may already have ended.
@@ -76,6 +89,7 @@ public:
     ShardGarbageCollector& operator=(const ShardGarbageCollector&) = delete;
     ~ShardGarbageCollector();
     Status Setup(const SpaceLayout* layout, const BackendManager* backendMgr, const Config& config);
+    GcStats Stats() const;
 
 private:
     Status ValidateAndInitCapacity();
@@ -110,10 +124,9 @@ private:
     size_t cycleRemoved_{0};
     // Files removed in the latest finished check interval, read by the process-wide report.
     std::atomic<size_t> lastIntervalRemoved_{0};
-    GcLease lease_;
-    bool leaseEnable_{false};
+    mutable std::mutex statsMtx_;
+    GcStats stats_;
 };
-
 }  // namespace UC::PosixStore
 
 #endif

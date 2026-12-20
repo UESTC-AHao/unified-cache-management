@@ -22,7 +22,6 @@ from common.offline_inference_utils import (
 )
 from common.path_utils import get_path_relative_to_test_root, get_path_to_model
 
-
 class TestBasicOfflineInferenceSparse:
     """Test basic offline inference functionality."""
 
@@ -111,7 +110,6 @@ class TestBasicOfflineInferenceSparse:
                     "ucm_connector_config": {
                         "storage_backends": ucm_storage_dir,
                         "store_pipeline": "Cache|Posix",
-                        "posix_capacity_gb": 0,
                         "io_direct": False,
                     },
                 }

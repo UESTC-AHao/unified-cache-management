@@ -26,16 +26,13 @@
 
 #include <functional>
 #include "backend_manager.h"
-#include "gc_config_guard.h"
 #include "global_config.h"
 #include "hotness_tracker.h"
-#include "shard_gc.h"
 #include "space_layout.h"
 #include "thread/latch.h"
 #include "thread/thread_pool.h"
 
 namespace UC::PosixStore {
-
 class SpaceManager {
     struct LookupContext {
         std::shared_ptr<const std::vector<Detail::BlockId>> blocks;
@@ -63,10 +60,7 @@ private:
     SpaceLayout layout_;
     BackendManager backendMgr_;
     HotnessTracker hotnessTracker_;
-    GcConfigGuard gcConfigGuard_;
-    ShardGarbageCollector gcMgr_;
     bool hotnessTrackerEnable_{false};
-    bool gcEnable_{false};
     ThreadPool<LookupContext> lookupSrv_;
     ThreadPool<PrefixLookupContext> prefixLookupSrv_;
 
@@ -88,7 +82,6 @@ private:
     void OnLookupPrefix(PrefixLookupContext& ctx);
     void OnLookupPrefixTimeout(PrefixLookupContext& ctx);
 };
-
 }  // namespace UC::PosixStore
 
 #endif

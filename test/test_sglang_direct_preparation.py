@@ -15,7 +15,6 @@ import numpy as np
 import yaml
 from common.sglang_utils import adapter_module, linker_module, pipeline_module
 
-
 class LayoutPreparationTest(unittest.TestCase):
     def test_linker_resolves_geometry_before_registering_native_stores(self):
         adapter = adapter_module.UcmDirectStoreAdapter(
@@ -440,19 +439,6 @@ class LayoutPreparationTest(unittest.TestCase):
             expected,
         )
         self.assertEqual(mkdir.call_count, len(expected) * len(roots))
-
-    def test_gc_zero_weight_does_not_restore_full_budget_per_group(self):
-        adapter = self.adapter()
-        adapter._store_config["posix_capacity_gb"] = 100
-        member = types.SimpleNamespace(
-            capacity_pages=0, layer_schemas=((0, ((8, 0),)),)
-        )
-        with self.assertRaisesRegex(ValueError, "no positive estimated pool capacity"):
-            adapter._estimate_gc_capacities({"a": [member], "b": [member]})
-        member.capacity_pages = 10
-        member.layer_schemas = ()
-        with self.assertRaisesRegex(ValueError, "no positive estimated pool capacity"):
-            adapter._estimate_gc_capacities({"a": [member]})
 
     def test_only_stock_cache_pipeline_accepts_transfer_events(self):
         for name, module, pipeline, expected in (
@@ -919,7 +905,6 @@ class LayoutPreparationTest(unittest.TestCase):
         self.assertEqual([x.transfer.store_group for x in prepared[0]], ["g"])
         self.assertEqual([x.transfer.store_group for x in prepared[1]], ["other"])
 
-
 class DirectCacheCapacityTest(unittest.TestCase):
     @staticmethod
     def _pool(
@@ -1355,12 +1340,30 @@ class DirectCacheCapacityTest(unittest.TestCase):
                         adapter.register_device_pools(pool)
                 self.assertEqual(factory_fail.create_connector.call_count, 0)
 
-    def test_posix_allocation_independent_and_non_cache_backends_skip_validation(self):
+    def test_hotness_stays_on_only_for_the_first_rank(self):
+        pools = [self._pool("g0", shard_bytes=4096, capacity_pages=100)]
+        for identity, expected in (
+            ({"dp_rank": 0, "attn_dp_rank": 0, "tp_rank": 0}, True),
+            ({"dp_rank": 1, "attn_dp_rank": 0, "tp_rank": 0}, False),
+            ({"dp_rank": 0, "attn_dp_rank": 1, "tp_rank": 0}, False),
+            ({"dp_rank": 0, "attn_dp_rank": 0, "tp_rank": 1}, False),
+        ):
+            with self.subTest(identity=identity):
+                _, by_group, _ = self._register(
+                    pools,
+                    store_config={"cache_rank_capacity_gb": 5},
+                    identity={"rank_replicated": False, **identity},
+                )
+                self.assertIs(by_group["g0"]["posix_hotness_enable"], expected)
+
+    def test_posix_disk_budget_is_not_split_and_non_cache_backends_skip_validation(
+        self,
+    ):
         pools = [
             self._pool("g0", shard_bytes=4096, capacity_pages=300),
             self._pool("g1", shard_bytes=4096, capacity_pages=100),
         ]
-        _, small, _ = self._register(
+        _, by_group, _ = self._register(
             pools,
             store_config={
                 "cache_rank_capacity_gb": 5,
@@ -1368,22 +1371,12 @@ class DirectCacheCapacityTest(unittest.TestCase):
             },
             identity={"rank_replicated": False},
         )
-        _, large, _ = self._register(
-            pools,
-            store_config={
-                "cache_rank_capacity_gb": 40,
-                "posix_capacity_gb": 100,
-            },
-            identity={"rank_replicated": False},
-        )
         self.assertEqual(
-            {g: cfg["posix_capacity_gb"] for g, cfg in small.items()},
-            {g: cfg["posix_capacity_gb"] for g, cfg in large.items()},
+            {g: cfg["posix_capacity_gb"] for g, cfg in by_group.items()},
+            {"g0": 100, "g1": 100},
         )
-        self.assertEqual(
-            {g: cfg["posix_capacity_gb"] for g, cfg in small.items()},
-            {"g0": 75, "g1": 25},
-        )
+        for cfg in by_group.values():
+            self.assertNotIn("posix_gc_enable", cfg)
 
         # Pure Posix and custom backends skip Cache capacity validation and mutation.
         for name, mod, pipeline in (
@@ -1469,7 +1462,6 @@ class DirectCacheCapacityTest(unittest.TestCase):
             },
         ):
             self.assertEqual(adapter_module._get_cache_device_family(0), "unknown")
-
 
 if __name__ == "__main__":
     unittest.main()

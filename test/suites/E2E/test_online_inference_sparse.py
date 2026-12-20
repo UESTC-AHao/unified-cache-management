@@ -34,7 +34,6 @@ from common.online_inference_utils import (
 )
 from common.path_utils import get_path_relative_to_test_root, get_path_to_model
 
-
 class TestBasicOnlineInference:
     """Test basic online inference functionality."""
 
@@ -85,7 +84,6 @@ class TestBasicOnlineInference:
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ucm_storage_dir,
                         "cache_rank_capacity_gb": 32,
-                        "posix_capacity_gb": 0,
                     },
                 }
             ],

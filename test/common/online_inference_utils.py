@@ -21,7 +21,6 @@ USAGE EXAMPLE:
                     "ucm_connector_config": {
                         "store_pipeline": "Cache|Posix",
                         "storage_backends": ["/tmp/ucm_cache"],
-                        "posix_capacity_gb": 0,
                     },
                 }
             ]
@@ -57,7 +56,6 @@ from common.llm_connection.LLMBase import LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
 
-
 class VLLMServerManager:
     """
     Manages vLLM server lifecycle for testing.
@@ -76,7 +74,6 @@ class VLLMServerManager:
                         "ucm_connector_config": {
                             "store_pipeline": "Cache|Posix",
                             "storage_backends": ["/tmp/ucm_cache"],
-                            "posix_capacity_gb": 0,
                         },
                     }
                 ]
@@ -115,8 +112,7 @@ class VLLMServerManager:
                 - ucm_connectors: List of connector configurations
                   Example: [{"ucm_connector_name": "UcmPipelineStore",
                              "ucm_connector_config": {"store_pipeline": "Cache|Posix",
-                                                      "storage_backends": ["/tmp/ucm_cache"],
-                                                      "posix_capacity_gb": 0}}]
+                                                      "storage_backends": ["/tmp/ucm_cache"]}}]
             enable_prefix_caching: Whether to enable vLLM prefix caching (HBM cache)
             max_model_len: Maximum model context length
             max_num_batched_tokens: Maximum number of batched tokens (default: 2047)
@@ -312,7 +308,6 @@ class VLLMServerManager:
         """Context manager exit."""
         self.stop()
 
-
 class SGLangServerManager:
     """Manage an OpenAI-compatible SGLang server configured with UCM HiCache."""
 
@@ -484,7 +479,6 @@ class SGLangServerManager:
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         self.stop()
 
-
 def batch_chat(
     client,
     requests: List[LLMRequest],
@@ -545,7 +539,6 @@ def batch_chat(
             raise RuntimeError(f"Request {i} failed to complete")
 
     return results
-
 
 def hbm_ssd_mixed_test(
     model_name: str,

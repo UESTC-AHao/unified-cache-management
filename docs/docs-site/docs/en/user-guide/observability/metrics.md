@@ -81,7 +81,9 @@ displays the metrics as dashboards.
 ### Configure Prometheus
 
 If Prometheus already scrapes vLLM's `/metrics` endpoint, no additional scrape job is needed for UCM because both vLLM
-and UCM metrics are exposed through the same endpoint.
+and UCM metrics are exposed through the same endpoint. The one exception is Posix capacity reclamation: it runs in the
+standalone `ucm-gc` daemon, which serves its own endpoint (default `:9479/metrics`, set with `--metrics-port`) and
+needs the separate `ucm-gc` job below.
 
 Create `prometheus.yml` and configure Prometheus to scrape the vLLM service:
 
@@ -96,6 +98,13 @@ scrape_configs:
     static_configs:
       - targets:
           - "<vllm-ip>:8000"
+  # Standalone Posix GC daemon, one target per ucm-gc process.
+  - job_name: ucm-gc
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - "<ucm-gc-ip>:9479"
 ```
 
 Set the scrape target to an engine address and port reachable from the Prometheus container, such as the quickstart host's actual IP and port 7800. Do not use the Prometheus container's own `127.0.0.1`.
@@ -158,6 +167,7 @@ UCM provides these dashboards:
 | --- | --- |
 | `examples/metrics/grafana_vllm.json` | vLLM request latency, token throughput, scheduler state, and cache state |
 | `examples/metrics/grafana_store.json` | Store lookup, load, dump, bandwidth, and cache activity |
+| `examples/metrics/grafana_gc.json` | Standalone Posix GC (`ucm-gc`): daemon up, per-target usage vs capacity, reclaim activity, removal rate, mtime-kept files, task timeouts and stuck-check detection. Needs the `ucm-gc` scrape job |
 | `examples/metrics/grafana_connector.json` | Connector Lookup/Load/Save request counts, block counts, durations, throughput, and errors; also includes a collapsed `Encoder Cache Connector (EC)` row at the bottom for all 29 `ec_*` metrics |
 
 ## Inspect metrics from a terminal

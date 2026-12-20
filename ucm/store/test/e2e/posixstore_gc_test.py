@@ -29,7 +29,6 @@ import numpy as np
 
 from ucm.store.factory_v1 import UcmConnectorFactoryV1, UcmKVStoreBaseV1
 
-
 def setup(
     backends: list[str],
     block_size: int,
@@ -52,16 +51,7 @@ def setup(
     config["io_direct"] = io_direct
     config["device_id"] = 0 if worker else -1
 
-    # GC配置
-    config["posix_gc_enable"] = False if worker else True
-    config["posix_capacity_gb"] = 60
-    config["posix_gc_trigger_threshold_ratio"] = 0.7
-    config["posix_gc_recycle_percent"] = 0.1
-    config["posix_gc_concurrency"] = 16
-    config["posix_gc_check_interval_sec"] = 10
-
     return UcmConnectorFactoryV1.create_connector(class_name, config, module_path)
-
 
 def make_array(size, alignment=4096, dtype=np.uint8) -> np.ndarray:
     itemsize = np.dtype(dtype).itemsize
@@ -73,7 +63,6 @@ def make_array(size, alignment=4096, dtype=np.uint8) -> np.ndarray:
     offset = aligned_addr - raw_ptr
     array = raw_array[offset : offset + total_bytes].view(dtype=dtype)
     return array
-
 
 def main():
     backends = ["./build/data"]
@@ -139,7 +128,6 @@ def main():
             f"dump={cost_dump * 1e3:.3f}ms, load={cost_load * 1e3:.3f}ms, "
             f"bw_dump={bw_dump / 1e9:.3f}GB/s, bw_load={bw_load / 1e9:.3f}GB/s."
         )
-
 
 if __name__ == "__main__":
     os.environ["UC_LOGGER_LEVEL"] = "info"

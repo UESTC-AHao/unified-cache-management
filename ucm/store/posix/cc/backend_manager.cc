@@ -32,7 +32,6 @@
 #include "thread/cpu_affinity.h"
 
 namespace UC::PosixStore {
-
 static Status CheckPathHealth(const std::string& path, bool ioDirect)
 {
     constexpr size_t kHealthIoSize = 4096;
@@ -233,10 +232,6 @@ Status BackendManager::Setup(const Config& config, const SpaceLayout* layout)
         const auto perBackendMs = config.timeoutMs / BackendCount();
         ioTimeoutMs_ = std::max<size_t>(1, perBackendMs - std::min<size_t>(1000, perBackendMs / 2));
     }
-    if (config.posixGcEnable) {
-        status = gcExecutor_.Setup(BackendCount(), ioTimeoutMs_);
-        if (status.Failure()) { return status; }
-    }
     try {
         probeThread_ = std::thread(&BackendManager::ProbeBackends, this, config.backendHealth);
     } catch (const std::exception& e) {
@@ -368,11 +363,6 @@ void BackendManager::ProbeBackends(const Detail::StoreHealthConfig& config)
     }
 }
 
-Status BackendManager::RunGcOp(std::function<Status()> op) const
-{
-    return gcExecutor_.Run(std::move(op));
-}
-
 // The store is usable while any backend is healthy.
 void BackendManager::UpdateStoreHealthMetric() const
 {
@@ -398,5 +388,4 @@ bool BackendManager::ShouldRetry(const BackendAttempt& attempt, const Status& st
     RecordResult(attempt, status);
     return status.Failure();
 }
-
 }  // namespace UC::PosixStore

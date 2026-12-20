@@ -32,8 +32,6 @@ from ucm.integration.vllm.ucm_connector import (
     KVConnectorTransferResults,
     UCMDirectConnector,
     UCMLiteConnector,
-    _get_store_gc_block_size,
-    _scheduler_read_block_size,
     _use_ucm_connector_cpu_affinity,
     build_kv_hash_meta,
 )
@@ -52,7 +50,6 @@ if TYPE_CHECKING:
 
 logger = init_logger(__name__)
 
-
 def _get_compress_ratios(config) -> tuple[int, ...]:
     """Read legacy ratios or derive them from the upstream DeepSeek V4 config."""
     ratios = getattr(config, "compress_ratios", None)
@@ -68,7 +65,6 @@ def _get_compress_ratios(config) -> tuple[int, ...]:
         tuple(int(rates.get(layer_type, 0)) for layer_type in layer_types)
         + (0,) * num_mtp_layers
     )
-
 
 def _ascend_fawa_hash_suffix(
     vllm_config, kv_cache_config, group_metas, whole_page_sizes
@@ -117,7 +113,6 @@ def _ascend_fawa_hash_suffix(
         f":compress_ratios={ratios!r}:groups={tuple(groups)!r}:pages={pages!r}"
     )
 
-
 def select_transfer_views(tensors):
     """Replace the A5 (K, scale, full) alias triple with its full-page view.
 
@@ -151,7 +146,6 @@ def select_transfer_views(tensors):
         raise ValueError("Invalid overlapping Ascend K/scale/full cache views.")
     return (full,)
 
-
 def _is_ascend_v41_shared_pool(tensors) -> bool:
     """Return True for vLLM-Ascend #21083 per-layer shared-pool descriptors.
 
@@ -167,7 +161,6 @@ def _is_ascend_v41_shared_pool(tensors) -> bool:
         and getattr(t, "offset", -1) >= 0
         for t in tensors
     )
-
 
 def _ascend_v41_shared_pool_placement(
     tensors,
@@ -200,7 +193,6 @@ def _ascend_v41_shared_pool_placement(
         )
         for idx, tensor in enumerate(tensors)
     )
-
 
 def _build_v41_hash_meta(
     vllm_config: "VllmConfig", rank_id: int, kv_cache_config: "KVCacheConfig"
@@ -275,7 +267,6 @@ def _build_v41_hash_meta(
             layout_info += f":placement={placement!r}"
     return build_kv_hash_meta(vllm_config, rank_id) + layout_info
 
-
 @dataclass(frozen=True)
 class KVCacheGroupMeta:
     """Logical storage shape for one vLLM KV-cache group."""
@@ -284,7 +275,6 @@ class KVCacheGroupMeta:
     token_block_size: int
     tail_blocks: int
     tail_tokens: int
-
 
 class KVCacheGroupLayout:
     """Flat pointer layout for one vLLM KV cache group.
@@ -679,7 +669,6 @@ class KVCacheGroupLayout:
             )
         return int(self.tensor_block_sizes[0])
 
-
 def _group_tokens_per_state_by_layer(group_spec) -> dict[str, int]:
     spec = group_spec.kv_cache_spec
     nested = getattr(spec, "kv_cache_specs", None)
@@ -706,7 +695,6 @@ def _group_tokens_per_state_by_layer(group_spec) -> dict[str, int]:
         result[name] = value
     return result
 
-
 def _v41_whole_page_sizes(kv_cache_config) -> dict[str, int]:
     """Read padded layer-page sizes without relying on scheduler's merged spec."""
     layout = getattr(kv_cache_config, "kv_cache_layout", None)
@@ -721,7 +709,6 @@ def _v41_whole_page_sizes(kv_cache_config) -> dict[str, int]:
     if any(size <= 0 for size in sizes.values()):
         raise ValueError("UCM V4.1 requires positive layer-page sizes.")
     return sizes
-
 
 def _ascend_v41_whole_page_sizes(kv_cache_config) -> dict[str, int]:
     """Select page-origin owners for legacy and shared-pool Ascend layouts."""
@@ -800,7 +787,6 @@ def _ascend_v41_whole_page_sizes(kv_cache_config) -> dict[str, int]:
             )
     return sizes
 
-
 def _group_physical_layout_by_layer(
     group_spec,
 ) -> dict[str, tuple[int, int]]:
@@ -828,7 +814,6 @@ def _group_physical_layout_by_layer(
             layouts[name] = packed_records[total]
     return layouts
 
-
 @dataclass
 class FAWARequestMeta:
     """Scheduler-side state accumulated for one request."""
@@ -839,7 +824,6 @@ class FAWARequestMeta:
     num_token_ids: int = 0
     vllm_block_ids: tuple[list[int], ...] = field(default_factory=tuple)
     token_processed: int = 0
-
 
 @dataclass
 class FAWARequestDispatchMeta:
@@ -855,7 +839,6 @@ class FAWARequestDispatchMeta:
     dump_vllm_block_ids: tuple[list[int], ...] = field(default_factory=tuple)
     load_async: bool = field(default=False, kw_only=True)
 
-
 @dataclass
 class UCMFAWAConnectorMetadata(KVConnectorMetadata):
     """Connector metadata carrying FAWA dispatch plans for this step."""
@@ -863,7 +846,6 @@ class UCMFAWAConnectorMetadata(KVConnectorMetadata):
     request_meta: dict[str, FAWARequestDispatchMeta] = field(default_factory=dict)
     # Preempted requests whose old dump notification can be retired.
     preempted_req_ids: set[str] = field(default_factory=set)
-
 
 @dataclass
 class FAWALoadTask:
@@ -875,7 +857,6 @@ class FAWALoadTask:
     key_count: int
     submitted_at: float
 
-
 @dataclass
 class FAWAPendingLoad:
     """Request-level async load, spanning the FA and WA store tasks."""
@@ -885,7 +866,6 @@ class FAWAPendingLoad:
     failed: bool = False
     successful_bytes: int = 0
     event_handle: int = 0
-
 
 @dataclass
 class FAWADumpTask:
@@ -897,12 +877,10 @@ class FAWADumpTask:
     key_count: int
     event_handle: int
 
-
 @dataclass(frozen=True)
 class BlockGeometry:
     logical: int
     physical: int
-
 
 @lru_cache(maxsize=None)
 def _ascend_block_size_is_logical() -> bool:
@@ -921,7 +899,6 @@ def _ascend_block_size_is_logical() -> bool:
         is_logical = True
     logger.info(f"Legacy Ascend get_storage_block_size helper available: {is_logical}.")
     return is_logical
-
 
 class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
     """UCM connector for mixed full-attention and window KV cache groups.
@@ -1693,9 +1670,6 @@ class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
             ]
         config["unique_id"] = f"{self.unique_id}_fawa_{store_suffix}"
         self._namespace_storage_backends(config, store_suffix)
-        config["posix_gc_enable"] = self._gc_owner
-        if config.get("posix_capacity_gb", None) is not None:
-            config["posix_capacity_gb"] = int(config["posix_capacity_gb"]) // 2
         return name, module_path, config
 
     @staticmethod
@@ -1791,35 +1765,10 @@ class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
                     f"GC file size of {label} does not match real file size. "
                     f"Worker: {padded_size}, Scheduler: {self.file_size[label]}"
                 )
-            gc_size = _get_store_gc_block_size(
-                str(config.get("store_pipeline", "")),
-                tensor_size_list,
-                padded_size,
-                padded_size,
-            )
-            # Count load/save metrics with the same per-record size as GC.
-            self.file_size[label] = gc_size
-            self._publish_block_size(gc_size, store_suffix=store_suffix)
+            self.file_size[label] = padded_size
             if cpu_affinity_cores:
                 config["cpu_affinity_cores"] = list(cpu_affinity_cores)
         else:
-            if self._gc_owner:
-                # EngineCore finishes worker KV cache registration (which
-                # publishes this size) synchronously before it creates the
-                # scheduler. The file is keyed by the worker's ppid, which
-                # equals the EngineCore pid only for the multiproc executor;
-                # Ray and external_launcher keep the layer-count estimate.
-                size = _scheduler_read_block_size(
-                    store_suffix=store_suffix,
-                )
-                if size is not None:
-                    self.file_size[label] = size
-                else:
-                    logger.warning(
-                        f"FAWA {label} worker-published record size not found "
-                        "(expected with Ray or external_launcher); falling "
-                        f"back to estimated block_size {self.file_size[label]}."
-                    )
             config["block_size"] = self.file_size[label]
         logger.info(
             f"create FAWA {label} {name} with config: "
@@ -3087,7 +3036,6 @@ class UCMFAWAConnector(UCMDirectConnector, SupportsHMA):
         if self._pending_fawa_loads:
             self._poll_pending_fawa_loads(wait_all=True)
         self._release_bound_async_load_event()
-
 
 class UCMFAWALiteConnector(UCMLiteConnector):
     """UCM Lite connector for DS V4 (FAWA) models.

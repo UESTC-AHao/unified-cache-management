@@ -27,7 +27,6 @@ ucm_connectors:
         enabled: true
       storage_backends: "/mnt/ucm-cache"
       io_direct: false
-      posix_capacity_gb:  # Fill in the storage capacity in GiB
       use_gdr: false
 enable_event_sync: true
 use_layerwise: true
@@ -62,17 +61,19 @@ and the model's other allocations.
 
 ## Storage capacity and health
 
-Set `posix_capacity_gb` to the maximum filesystem capacity available to UCM, in
-GiB, before starting vLLM. By default, garbage collection starts when estimated
-KV cache usage reaches 70% of that capacity. For remote storage, we recommend
-dedicating the filesystem to UCM KV cache and using its full usable capacity.
+Disk reclamation is the standalone `ucm-gc` daemon, not a store option. Start it
+against the backend with `--capacity-gb` set to the maximum filesystem capacity
+available to UCM, in GiB; by default it reclaims once estimated KV cache usage
+reaches 70% of that capacity. For remote storage, we recommend dedicating the
+filesystem to UCM KV cache and using its full usable capacity. See "Posix
+capacity reclamation (ucm-gc)" in the
+[configuration reference](../../reference/config-parameters.md).
 
-`posix_capacity_gb: 0` disables capacity-driven garbage collection. A positive
-value supplies a capacity budget; it does not reserve filesystem space. The
-vLLM connector assigns Posix GC to its DP0 scheduler. When multiple serving
-instances share a directory, account for their combined data and retain the
-Posix coordination settings unless you have validated a different ownership
-arrangement.
+The capacity budget does not reserve filesystem space. When several serving
+instances share a directory, size `--capacity-gb` for their combined data; one
+`ucm-gc` serves the directory, and a second one refuses to start. A config that
+still carries `posix_capacity_gb` or `posix_gc_*` starts with one ERROR naming
+the ignored keys.
 
 Pipeline health checking is enabled by default, with a 10-second interval,
 3-second timeout, 8-sample window, and failure threshold of 2. Posix implements

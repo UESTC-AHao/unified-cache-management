@@ -110,23 +110,40 @@ vLLM 与 SGLang Direct Linker 检测到旧键 `cache_buffer_capacity_gb` 时，�
 - **vLLM**：每个 store 的本机预算等于它的每 rank 容量乘以该域的本机 worker 数。内置和外部 DP、Dense 和 MoE 都使用这个公式。普通 Cache 仍按 DP 副本与主机组成共享域；PP 每个 stage 按自身的本机 worker 数计算；FA/WA 在同一批卡上各建一个 store，容量为奇数时 FA 多分 1 GiB（例如每 rank 15 GiB 时，FA 分到 8 GiB，WA 分到 7 GiB）。
 - **SGLang Direct Linker**：共享域本机总预算 `B = 单卡预算 × N`（`rank_replicated=true` 时 `N` 为本域 `local_rank_size`，否则 `N = 1`）。当 worker 创建多个 `store_group` 时，先按单层字节数与 Cache2 槽位校验为每组保留最低容量（总和 `M`），若 `B < M` 在建任何 Store 前直接报错并提示至少需要 `ceil(M / N)` GiB/rank；剩余 `B - M` 按各组 `capacity_pages × page_block_bytes` 权重分配并按最大余数补齐。SGLang HiCache 与纯 `Posix` / 自定义后端不受此配置影响。
 
-## Posix 容量回收
+## Posix 容量回收（ucm-gc）
 
-回收配置不预留磁盘空间。共享存储命名空间必须协调 GC 归属，不能由多个独立实例同时按自身预算回收。
+容量回收不再由推理实例承担，而是由独立的 `ucm-gc` 守护进程完成：它与实例解耦，可以单独启停和调参，不需要重启推理服务。实例侧只负责在 Posix store 初始化时把 `block_size` 和目录分片位数落盘到 backend 目录下的 `.ucm_gc.meta`，供 `ucm-gc` 读取。
 
-远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写 `posix_capacity_gb`。
+`ucm_connector_config` 中原有的 `posix_capacity_gb`、`posix_gc_*` 配置项已全部移除。若配置文件里仍保留这些字段，store 启动时会打印一条 ERROR 日志并忽略它们——此时没有任何进程回收容量，必须改为部署 `ucm-gc`。
 
-| 配置项 | 是否必填 | 取值类型 | 取值范围 | 配置说明 |
+回收配置不预留磁盘空间。远端文件系统建议专供 UCM KV cache 使用，并按其可用总容量填写 `--capacity-gb`。
+
+`ucm-gc` 只接受命令行参数，没有配置文件。未知参数、重复参数、取值非法都在启动时直接报错并指出具体参数名。
+
+| 参数 | 是否必填 | 取值类型 | 取值范围 | 说明 |
 | --- | --- | --- | --- | --- |
-| `posix_capacity_gb` | vLLM `UCMConnector` 的 `Cache\|Posix` 和 `Posix` 必填 | int | `0` 关闭基于容量的 GC。 | UCM 可使用的最大文件系统容量，单位为 GiB。KV cache 估算用量达到 `posix_capacity_gb * posix_gc_trigger_threshold_ratio` 时开始回收，默认阈值为配置容量的 70%。多个 UCM 实例共享文件系统时，只由一个实例开启 GC。启用流水线并行时，该值按 `pipeline_parallel_size` 均分，每个 stage 独占一个目录。正数均分后为 `0` 时，启动会报错。 |
-| `posix_gc_trigger_threshold_ratio` | 条件选填 | float | 默认 `0.7`，范围：0~1。`posix_capacity_gb` 未配置时不填写 | GC 阈值比例，配合 `posix_capacity_gb` 使用。 |
-| `posix_gc_recycle_percent` | 选填 | float | 默认 `0.1`，范围：0~1。`posix_capacity_gb` 未配置时不填写 | 每轮 GC 删除当前容量的比值。 |
-| `posix_gc_max_recycle_count_per_shard` | 选填 | int | 默认 `50000`，>0。不建议修改。`posix_capacity_gb` 未配置时不填写 | 每轮 GC 单目录允许删除的文件数上限。 |
-| `posix_gc_shard_sample_ratio` | 选填 | float | 默认 `0.1`，范围：0~1。`posix_capacity_gb` 未配置时不填写 | 采样 10% 目录估算总容量。 |
-| `posix_gc_check_interval_sec` | 选填 | int | 默认 `30`，>0。`posix_capacity_gb` 未配置时不填写 | GC 采样及触发间隔。 |
-| `posix_gc_concurrency` | 选填 | int | 默认 `16`，>0。`posix_capacity_gb` 未配置时不填写 | GC 线程池 worker 数。 |
-| `posix_gc_task_timeout_ms` | 选填 | int | 默认 `300000`，>0。`posix_capacity_gb` 未配置时不填写 | 单目录任务超时 watchdog。`0`=禁用。 |
-| `posix_gc_precise_mode` | 选填 | bool | 默认 `true`。`posix_capacity_gb` 未配置时不填写 | `true`: 精准模式（全局最冷）；`false`: 性能模式（每目录最冷）。 |
+| `--backend` | 必填 | path | 该目录或其直接子目录须含 `.ucm_gc.meta` | backend 根目录。一般配置为 `fawa_fa`/`fawa_wa`、PP stage 等子目录的上一级；守护进程自动发现这些子目录，并把容量预算均分给它们。 |
+| `--capacity-gb` | 必填 | int | >0，且不小于目标个数 | UCM 可使用的最大文件系统容量（GiB），在发现的目标之间均分。KV cache 估算用量达到 `--capacity-gb × --threshold` 时开始回收。 |
+| `--threshold` | 选填 | float | 默认 `0.7`，范围 (0, 1] | 已用容量达到该比例时触发回收。 |
+| `--check-interval` | 选填 | int | 默认 `30`，>0 | 采样与触发间隔（秒）。 |
+| `--recycle-percent` | 选填 | float | 默认 `0.1`，范围 (0, 1] | 每轮回收的容量比例。 |
+| `--precise-mode` | 选填 | bool | 默认 `true` | `true`：精准模式（全局最冷）；`false`：性能模式（每目录最冷），更省开销但不够精确。 |
+| `--candidate-extra-percent` | 选填 | float | 默认 `0.1`，范围 (0, 1)；与 `--recycle-percent` 之和不超过 1.0 | 精准模式下额外收集的候选比例。 |
+| `--concurrency` | 选填 | int | 默认 `16`，>0 | 每个目标的回收线程数。 |
+| `--max-recycle-per-shard` | 选填 | int | 默认 `50000`，>0 | 每轮单目录删除文件数上限。 |
+| `--shard-sample-ratio` | 选填 | float | 默认 `0.1`，范围 (0, 1] | 采样估算容量的目录比例。 |
+| `--task-timeout-ms` | 选填 | int | 默认 `300000`；`0` 或 >=1000 | 单目录任务超时 watchdog，`0` 表示禁用。低于 1 秒会在正常扫描时误触发。 |
+| `--block-size` | 选填 | int | >0 | 覆盖 `.ucm_gc.meta` 中的单文件大小，仅用于应急恢复。取值与磁盘实际文件不符会使所有容量阈值整体失真。 |
+| `--data-dir-shard-bytes` | 选填 | int | 范围 0~5 | 覆盖目录分片位数，仅用于应急恢复。 |
+| `--io-direct` | 选填 | bool | 默认 `false` | 启动健康探测是否使用 O_DIRECT。GC 不读写数据，默认关闭可避免文件系统不支持时启动失败。 |
+| `--log-dir` | 选填 | path | 默认 `./log` | 日志目录。 |
+| `--log-max-files` | 选填 | int | 默认 `3`，>0 | 日志轮转保留文件数。 |
+| `--log-max-size-mb` | 选填 | int | 默认 `64`，>0 | 单个日志文件大小（MiB）。 |
+| `--metrics-host` | 选填 | string | 默认 `0.0.0.0` | 指标端点绑定的地址。 |
+| `--metrics-port` | 选填 | int | 默认 `9479`，范围 0~65535 | Prometheus 抓取端点 `GET /metrics`（另有 `GET /health`）。`0` 表示关闭。端口被占用时启动失败。指标清单见[指标参考](../user-guide/observability/metrics-reference.md#posix-gc-ucm-gc)。 |
+| `--help` / `--version` | 选填 | flag | — | 打印用法或版本后退出。 |
+
+一个目录只允许一个 GC 服务：第二个 `ucm-gc` 启动时会被拒绝，并在报错信息中给出持有者的主机与 pid，以及该持有者若已被杀死，其登记将在多少秒后过期。Ctrl+C 或 SIGTERM 会释放目录归属后立即退出，可以马上重启；进程被 SIGKILL 或掉电后无需人工清理，登记会自行过期。
 
 ## Pipeline 健康检查
 

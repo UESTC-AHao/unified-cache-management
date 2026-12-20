@@ -22,6 +22,7 @@
  * SOFTWARE.
  * */
 #include "gc_liveness.h"
+#include <fmt/format.h>
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -36,9 +37,7 @@
 #include "thread/cpu_affinity.h"
 
 namespace UC::PosixStore {
-
 namespace GcClock {
-
 Status Touch(const std::string& path, time_t& stamp, bool create)
 {
     if (utime(path.c_str(), nullptr) != 0) {
@@ -73,7 +72,6 @@ uint32_t Nonce()
     std::random_device rd;
     return std::uniform_int_distribution<uint32_t>{}(rd);
 }
-
 }  // namespace GcClock
 
 Expected<std::vector<GcMemberInfo>> ScanMembers(const std::string& dir, const std::string& prefix,
@@ -120,15 +118,17 @@ Expected<std::vector<GcMemberInfo>> ScanMembers(const std::string& dir, const st
 
 GcHeartbeat::~GcHeartbeat() { Stop(); }
 
-void GcHeartbeat::Setup(const BackendManager* backendMgr,
-                        std::function<std::string(const std::string&)> pathOf, size_t intervalSec,
-                        OnMissing onMissing, std::string threadName)
+void GcHeartbeat::Setup(std::string path, size_t intervalSec, size_t opTimeoutSec,
+                        std::string threadName, TouchFn touch)
 {
-    backendMgr_ = backendMgr;
-    pathOf_ = std::move(pathOf);
+    path_ = std::move(path);
     threadName_ = std::move(threadName);
     intervalSec_ = intervalSec == 0 ? 1 : intervalSec;
-    onMissing_ = onMissing;
+    opTimeoutSec_ = opTimeoutSec == 0 ? 1 : opTimeoutSec;
+    touch_ = touch ? std::move(touch) : [](const std::string& p) {
+        time_t ignored = 0;
+        return GcClock::Touch(p, ignored, false);
+    };
 }
 
 Status GcHeartbeat::Start()
@@ -137,6 +137,8 @@ Status GcHeartbeat::Start()
         std::lock_guard<std::mutex> lock(mtx_);
         stop_ = false;
     }
+    stopFlag_.store(false);
+    lost_.store(false, std::memory_order_release);
     try {
         worker_ = std::thread(&GcHeartbeat::Loop, this);
     } catch (const std::exception& e) {
@@ -148,11 +150,18 @@ Status GcHeartbeat::Start()
 
 void GcHeartbeat::RequestStop()
 {
+    stopFlag_.store(true);
+    std::shared_ptr<Call> pending;
     {
         std::lock_guard<std::mutex> lock(mtx_);
         stop_ = true;
+        pending = pending_;
     }
     cv_.notify_all();
+    if (pending) {
+        { std::lock_guard<std::mutex> lock(pending->mtx); }
+        pending->cv.notify_all();
+    }
 }
 
 void GcHeartbeat::Stop()
@@ -161,23 +170,66 @@ void GcHeartbeat::Stop()
     if (worker_.joinable()) { worker_.join(); }
 }
 
-bool GcHeartbeat::Refresh(bool create)
+GcHeartbeat::Outcome GcHeartbeat::Refresh(std::string& why)
 {
-    std::vector<std::string> attempted;
-    auto attempt = backendMgr_->SelectNextBackend({}, attempted);
-    if (!attempt) { return false; }
-    const auto path = pathOf_(backendMgr_->Backends()[attempt.Value().index]);
-    auto s = backendMgr_->RunGcOp([path, create] {
-        time_t ignored = 0;
-        return GcClock::Touch(path, ignored, create);
-    });
-    backendMgr_->RecordResult(attempt.Value(), s);
-    if (s == Status::NotFound() && !create) {
-        UC_WARN("GC heartbeat({}) is gone; the lock was taken over. Stopping heartbeat.", path);
-        return true;
+    if (inflight_) {
+        std::lock_guard<std::mutex> lock(inflight_->mtx);
+        if (!inflight_->done) {
+            why = "the previous refresh is still blocked on the backend";
+            return Outcome::Failed;
+        }
     }
-    if (s.Failure()) { UC_WARN("Failed({}) to refresh GC heartbeat({}).", s, path); }
-    return false;
+    inflight_.reset();
+
+    auto call = std::make_shared<Call>();
+    try {
+        std::thread([call, touch = touch_, path = path_] {
+            Status s = Status::OK();
+            try {
+                s = touch(path);
+            } catch (const std::exception& e) {
+                s = Status::Error(std::string{"heartbeat touch threw: "} + e.what());
+            } catch (...) {
+                s = Status::Error("heartbeat touch threw an unknown exception");
+            }
+            std::lock_guard<std::mutex> lock(call->mtx);
+            call->status = std::move(s);
+            call->done = true;
+            call->cv.notify_all();
+        }).detach();
+    } catch (const std::exception& e) {
+        why = std::string{"cannot start a refresh thread: "} + e.what();
+        return Outcome::Failed;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mtx_);
+        pending_ = call;
+    }
+    std::unique_lock<std::mutex> lock(call->mtx);
+    call->cv.wait_for(lock, std::chrono::seconds(opTimeoutSec_),
+                      [&] { return call->done || stopFlag_.load(); });
+    const bool done = call->done;
+    const auto status = call->status;
+    lock.unlock();
+    {
+        std::lock_guard<std::mutex> guard(mtx_);
+        pending_.reset();
+    }
+
+    if (!done) {
+        if (!stopFlag_.load()) {
+            why = fmt::format("the refresh did not finish within {}s", opTimeoutSec_);
+        }
+        inflight_ = std::move(call);
+        return Outcome::Failed;
+    }
+    if (status == Status::NotFound()) { return Outcome::Gone; }
+    if (status.Failure()) {
+        why = status.ToString();
+        return Outcome::Failed;
+    }
+    return Outcome::Ok;
 }
 
 void GcHeartbeat::Loop()
@@ -188,15 +240,38 @@ void GcHeartbeat::Loop()
             UC_WARN("Failed({}) to set GC heartbeat thread name({}).", nameStatus, threadName_);
         }
     }
+    constexpr size_t kLogEvery = 10;
     std::unique_lock<std::mutex> lock(mtx_);
     const auto interval = std::chrono::seconds(intervalSec_);
-    const bool create = onMissing_ == OnMissing::Recreate;
     while (!cv_.wait_for(lock, interval, [this] { return stop_; })) {
         lock.unlock();
-        const auto gone = Refresh(create);
+        std::string why;
+        const auto outcome = Refresh(why);
+        const auto now = std::chrono::steady_clock::now();
+        if (outcome == Outcome::Gone) {
+            if (!stopFlag_.load()) {
+                lost_.store(true, std::memory_order_release);
+                UC_ERROR("GC heartbeat({}) is gone: the claim was released or taken over. "
+                         "Heartbeat stopped.",
+                         path_);
+            }
+            return;
+        }
+        if (outcome == Outcome::Ok) {
+            if (failures_ > 0) {
+                UC_INFO("GC heartbeat({}) recovered after {} failed refresh(es).", path_, failures_);
+            }
+            failures_ = 0;
+            lastOk_ = now;
+        } else if (!stopFlag_.load()) {
+            if (failures_++ % kLogEvery == 0) {
+                const auto quiet = std::chrono::duration_cast<std::chrono::seconds>(now - lastOk_);
+                UC_WARN("Failed to refresh GC heartbeat({}): {}. Last success {}s ago; the claim "
+                        "expires if this lasts past the stale threshold.",
+                        path_, why, quiet.count());
+            }
+        }
         lock.lock();
-        if (gone) { break; }
     }
 }
-
 }  // namespace UC::PosixStore

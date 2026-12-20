@@ -13,7 +13,6 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONNECTOR_PATH = REPO_ROOT / "ucm" / "integration" / "vllm" / "ucm_connector.py"
 
-
 class FakeTensor:
     def __init__(
         self,
@@ -68,7 +67,6 @@ class FakeTensor:
     def stride(self, dimension):
         return self._strides[dimension]
 
-
 class FakeCombinedTensor(FakeTensor):
     def __init__(
         self,
@@ -105,10 +103,8 @@ class FakeCombinedTensor(FakeTensor):
             strides=strides,
         )
 
-
 class FakeTorch:
     Tensor = (FakeTensor, FakeCombinedTensor)
-
 
 class FakeLogger:
     def __init__(self):
@@ -117,12 +113,10 @@ class FakeLogger:
     def info(self, *_args, **_kwargs):
         self.messages.append(_args[0] % _args[1:] if len(_args) > 1 else _args[0])
 
-
 def _extract_layer_index(name: str) -> int:
     match = re.search(r"layers\.(\d+)", name)
     assert match is not None
     return int(match.group(1))
-
 
 def _load_layout_symbols():
     source = CONNECTOR_PATH.read_text(encoding="utf-8-sig")
@@ -130,7 +124,6 @@ def _load_layout_symbols():
     selected_names = {
         "_has_layer_component",
         "_get_sparse_c8_flags",
-        "_get_store_gc_block_size",
         "_get_store_io_sizes",
         "_is_minimax_m3",
         "_has_shared_indexer_layers",
@@ -163,14 +156,11 @@ def _load_layout_symbols():
     exec(compile(module, str(CONNECTOR_PATH), "exec"), namespace)
     return namespace
 
-
 LAYOUT_SYMBOLS = _load_layout_symbols()
-get_store_gc_block_size = LAYOUT_SYMBOLS["_get_store_gc_block_size"]
 get_store_io_sizes = LAYOUT_SYMBOLS["_get_store_io_sizes"]
 KVCacheLayout = LAYOUT_SYMBOLS["KVCacheLayout"]
 MiniMaxM3KVCacheLayout = LAYOUT_SYMBOLS["MiniMaxM3KVCacheLayout"]
 SharedIndexerKVCacheLayout = LAYOUT_SYMBOLS["SharedIndexerKVCacheLayout"]
-
 
 def _build_layout(
     row_strides: list[list[int]],
@@ -216,7 +206,6 @@ def _build_layout(
     )
     return layout_cls(kvcaches, ucm_config, vllm_config, kv_cache_config)
 
-
 def _build_cuda_shared_layout(
     entries: list[tuple[str, int, int] | tuple[str, int, int, int]],
 ):
@@ -246,7 +235,6 @@ def _build_cuda_shared_layout(
         next_ptr += 0x100000
 
     return _create_cuda_shared_layout(kvcaches), tensor_ptrs
-
 
 def _create_cuda_shared_layout(
     kvcaches,
@@ -281,7 +269,6 @@ def _create_cuda_shared_layout(
     finally:
         layout_globals["current_platform"] = original_platform
 
-
 def _create_minimax_layout(
     kvcaches,
     *,
@@ -312,7 +299,6 @@ def _create_minimax_layout(
     finally:
         layout_globals["current_platform"] = original_platform
 
-
 def _create_direct_layout(
     kvcaches,
     *,
@@ -325,7 +311,6 @@ def _create_direct_layout(
         num_blocks=num_blocks,
         platform=platform,
     )
-
 
 class KVCacheLayoutTest(unittest.TestCase):
     @staticmethod
@@ -453,26 +438,6 @@ class KVCacheLayoutTest(unittest.TestCase):
         )
 
         self.assertEqual(shard_size, 118784)
-        self.assertEqual(block_size, 9383936)
-
-    def test_yuanrong_posix_gc_uses_compact_persisted_block_size(self):
-        block_size = get_store_gc_block_size(
-            "YuanRong|Posix",
-            [60000, 56992],
-            118784,
-            9383936,
-        )
-
-        self.assertEqual(block_size, 9242368)
-
-    def test_other_pipeline_gc_keeps_aligned_store_block_size(self):
-        block_size = get_store_gc_block_size(
-            "Cache|Posix",
-            [60000, 56992],
-            118784,
-            9383936,
-        )
-
         self.assertEqual(block_size, 9383936)
 
     def test_pp_block_size_includes_mtp_layers(self):
@@ -1357,7 +1322,6 @@ class KVCacheLayoutTest(unittest.TestCase):
                 enable_sparse_sfa_c8=True,
                 enable_sparse_li_c8=True,
             )
-
 
 if __name__ == "__main__":
     unittest.main()

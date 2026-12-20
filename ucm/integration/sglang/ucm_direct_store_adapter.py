@@ -36,10 +36,8 @@ _DEFAULT_CACHE_CAPACITY_GIB_PER_RANK = {
 _DEFAULT_CACHE_FALLBACK_GIB_PER_RANK = 20
 _DEFAULT_LOAD_EXCLUSIVE_BUFFER_NUMBER = 1024
 
-
 def _ceil_div(numerator: int, denominator: int) -> int:
     return (numerator + denominator - 1) // denominator
-
 
 def _classify_ascend_device_family(value: object) -> str | None:
     if type(value) is int:
@@ -61,7 +59,6 @@ def _classify_ascend_device_family(value: object) -> str | None:
         if normalized in ("a2", "a3", "a5"):
             return normalized.upper()
     return None
-
 
 def _get_cache_device_family(device_id: int = 0) -> str:
     """Detect the accelerator family using SGLang/PyTorch runtime info only."""
@@ -127,7 +124,6 @@ def _get_cache_device_family(device_id: int = 0) -> str:
 
     return "unknown"
 
-
 @dataclass(frozen=True)
 class _PreparedGroupRegistration:
     group: str
@@ -138,7 +134,6 @@ class _PreparedGroupRegistration:
     layer_tensor_size_list: tuple[int, ...]
     layer_shard_size: int
 
-
 @dataclass(frozen=True)
 class _GroupCachePlan:
     device_family: str
@@ -146,7 +141,6 @@ class _GroupCachePlan:
     per_rank_gib: int
     local_rank_size: int
     capacity_gib: int
-
 
 @dataclass(frozen=True)
 class UcmPoolMetadata:
@@ -158,7 +152,6 @@ class UcmPoolMetadata:
     layer_schemas: tuple[tuple[int, tuple[tuple[int, int], ...]], ...]
     device_buffers: tuple[tuple[int, int], ...]
     capacity_pages: int = 0
-
 
 @dataclass(frozen=True)
 class UcmLayerTransfer:
@@ -176,7 +169,6 @@ class UcmLayerTransfer:
     hit_policy: str = "all_pages"
     address_builder: Callable[[int], np.ndarray] | None = None
 
-
 @dataclass(frozen=True)
 class _StoreTask:
     store: UcmKVStoreBaseV1
@@ -184,7 +176,6 @@ class _StoreTask:
     # Keep address arrays alive until the native task is reaped.
     addresses: np.ndarray
     stats: dict | None = None
-
 
 @dataclass(frozen=True)
 class _PreparedPipelineTransfer:
@@ -232,7 +223,6 @@ class _PreparedPipelineTransfer:
             self.store.Dump(self.ids, indexes, addresses, prerequisite_handle)
         )
 
-
 @dataclass(frozen=True)
 class _PreparedStoreTransfer:
     transfer: UcmLayerTransfer
@@ -241,7 +231,6 @@ class _PreparedStoreTransfer:
     shards_by_layer: dict[int, tuple[int, ...]]
     prepared_io: _PreparedPipelineTransfer | None = None
 
-
 @dataclass(frozen=True)
 class _TransferLayout:
     signature: tuple[object, ...]
@@ -249,10 +238,8 @@ class _TransferLayout:
     tensor_count: int
     shards_by_layer: dict[int, tuple[int, ...]]
 
-
 def _safe_name(value: object) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]", "_", str(value))
-
 
 class UcmDirectStoreAdapter:
     """Map SGLang device-address rows to UCM Store V1 operations.
@@ -297,7 +284,6 @@ class UcmDirectStoreAdapter:
         self._transfer_layouts: dict[str, _TransferLayout] = {}
         self._pool_metadata: dict[str, UcmPoolMetadata] = {}
         self._backend_paths_by_group: dict[str, list[str]] = {}
-        self._gc_capacity_by_group: dict[str, int] = {}
         self._cache_capacity_by_group: dict[str, int] = {}
         self._cache_plan_by_group: dict[str, _GroupCachePlan] = {}
         self._store_lock = threading.Lock()
@@ -432,30 +418,6 @@ class UcmDirectStoreAdapter:
         order = sorted(weights, key=lambda g: (-(total * weights[g] % weight_total), g))
         for group in order[:leftover]:
             capacities[group] += 1
-        return capacities
-
-    def _estimate_gc_capacities(
-        self, by_group: dict[str, list[UcmPoolMetadata]]
-    ) -> dict[str, int]:
-        """Split the configured total GiB by logical pages and block bytes."""
-        configured = self._store_config.get("posix_capacity_gb", 0)
-        total = int(configured or 0)
-        if total < 0:
-            raise ValueError("posix_capacity_gb must be non-negative")
-        if not total or not by_group:
-            return {}
-
-        weights = self._group_weights(by_group)
-        capacities = self._allocate_weighted_budget(
-            total, weights, budget_name="posix_capacity_gb"
-        )
-        for group in weights:
-            logger.info(
-                "SGLang UCM GC capacity group=%s estimated_bytes=%d capacity_gb=%d",
-                group,
-                weights[group],
-                capacities[group],
-            )
         return capacities
 
     @staticmethod
@@ -621,7 +583,6 @@ class UcmDirectStoreAdapter:
             prepared_groups.append(prepared)
             shard_sizes_by_group[group] = prepared.layer_shard_size
 
-        self._gc_capacity_by_group = self._estimate_gc_capacities(by_group)
         self._cache_capacity_by_group, self._cache_plan_by_group = (
             self._plan_cache_capacities(by_group, shard_sizes_by_group)
         )
@@ -798,10 +759,6 @@ class UcmDirectStoreAdapter:
                     f"block_size={payload_size}."
                 )
             store_config = copy.deepcopy(self._store_config)
-            if store_group in self._gc_capacity_by_group:
-                store_config["posix_capacity_gb"] = self._gc_capacity_by_group[
-                    store_group
-                ]
             cache_plan = self._cache_plan_by_group.get(store_group)
             if store_group in self._cache_capacity_by_group:
                 store_config.pop("cache_rank_capacity_gb", None)
@@ -835,23 +792,10 @@ class UcmDirectStoreAdapter:
             store_config["shard_size"] = shard_size
             store_config["block_size"] = payload_size
             store_config["device_id"] = int(self._identity.get("device_id", 0))
-            # Nominate DP0 / attention-DP0 / TP0 as the GC contender.
-            # Posix's directory lease coordinates contenders across PP/CP
-            # groups and other processes sharing the backend.
-            gc_enabled = store_config.get("posix_gc_enable", True)
-            if not isinstance(gc_enabled, bool):
-                raise ValueError("posix_gc_enable must be a boolean")
-            gc_owner = (
+            store_config["posix_hotness_enable"] = (
                 int(self._identity.get("dp_rank", 0)) == 0
                 and int(self._identity.get("attn_dp_rank", 0)) == 0
                 and int(self._identity.get("tp_rank", 0)) == 0
-            )
-            store_config["posix_gc_enable"] = gc_enabled and gc_owner
-            # For now, only the GC owner tracks Posix lookup hotness. Other
-            # lookup owners may access different files or storage backends.
-            store_config["posix_hotness_enable"] = (
-                store_config["posix_gc_enable"]
-                and int(store_config.get("posix_capacity_gb", 0) or 0) > 0
             )
             store_config["gpu_kv_buffer_addrs"] = [
                 address for address, _ in device_buffers
@@ -884,11 +828,10 @@ class UcmDirectStoreAdapter:
                 len(device_buffers),
             )
             logger.info(
-                "SGLang UCM Posix GC group=%s enabled=%s capacity_gb=%s "
+                "SGLang UCM Posix hotness group=%s enabled=%s "
                 "dp_rank=%d attn_dp_rank=%d tp_rank=%d",
                 store_group,
-                store_config["posix_gc_enable"],
-                store_config.get("posix_capacity_gb", 0),
+                store_config["posix_hotness_enable"],
                 int(self._identity.get("dp_rank", 0)),
                 int(self._identity.get("attn_dp_rank", 0)),
                 int(self._identity.get("tp_rank", 0)),

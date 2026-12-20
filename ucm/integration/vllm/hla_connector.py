@@ -47,10 +47,8 @@ from ucm.integration.vllm.ucm_connector import (
     UCMDirectConnector,
     UCMLiteConnector,
     UCMWorkerMetadata,
-    _get_store_gc_block_size,
     _get_store_io_sizes,
     _record_counter,
-    _scheduler_read_block_size,
     _short_list,
     _use_ucm_connector_cpu_affinity,
 )
@@ -69,14 +67,12 @@ if TYPE_CHECKING:
 
 logger = init_logger(__name__)
 
-
 def _kv_cache_tensor_layers(raw_tensor) -> list[str]:
     """Read layer names from both new and legacy vLLM tensor descriptors."""
     names = getattr(raw_tensor, "layers", None)
     if names is None:
         names = getattr(raw_tensor, "shared_by", None)
     return names if names is not None else []
-
 
 @dataclass
 class HLARequestMeta(RequestMeta):
@@ -87,7 +83,6 @@ class HLARequestMeta(RequestMeta):
     group_partial_block_ids: list[dict[int, bytes]] = field(default_factory=list)
     group_load_keys: dict[int, bytes] = field(default_factory=dict)
 
-
 @dataclass
 class HLARequestDispatchMeta(RequestDispatchMeta):
     """Extends RequestDispatchMeta with full-attn block count for MLA rank scoping."""
@@ -96,7 +91,6 @@ class HLARequestDispatchMeta(RequestDispatchMeta):
     dump_full_attn_count: int = 0
     load_group_ids: list[int] = field(default_factory=list)
     dump_group_ids: list[int] = field(default_factory=list)
-
 
 @dataclass
 class HLAWorkerMetadata(UCMWorkerMetadata):
@@ -140,7 +134,6 @@ class HLAWorkerMetadata(UCMWorkerMetadata):
         self.dump_succeeded_blocks = set().union(*by_stage.values())
         return self
 
-
 @dataclass
 class HLAPendingLoad:
     request_id: str
@@ -151,7 +144,6 @@ class HLAPendingLoad:
     # Submitted block count (MLA + state tasks), captured before draining
     # so completed stats are independent of per-task failures.
     num_blocks: int = 0
-
 
 def layer_name_to_kv_cache_spec(
     kv_cache_config: "KVCacheConfig",
@@ -172,7 +164,6 @@ def layer_name_to_kv_cache_spec(
             for name in group.layer_names:
                 out[name].append(spec)
     return out
-
 
 def block_size_from_kv_cache_spec(
     spec: KVCacheSpec, vllm_config: Optional["VllmConfig"] = None
@@ -202,13 +193,11 @@ def block_size_from_kv_cache_spec(
         return block_size * dcp_world_size
     return block_size
 
-
 def is_mamba_align_kv_cache_spec(spec: KVCacheSpec) -> bool:
     if isinstance(spec, UniformTypeKVCacheSpecs):
         sample = next(iter(spec.kv_cache_specs.values()))
         return is_mamba_align_kv_cache_spec(sample)
     return isinstance(spec, MambaSpec) and spec.mamba_cache_mode == "align"
-
 
 def participates_in_prefix_caching(spec: KVCacheSpec) -> bool:
     """Read HLA prefix-cache eligibility, excluding transient GLM indexer state."""
@@ -225,18 +214,15 @@ def participates_in_prefix_caching(spec: KVCacheSpec) -> bool:
         getattr(spec, "participates_in_prefix_caching", True)
     )
 
-
 def kv_cache_layout_name(kv_cache_config: "KVCacheConfig") -> str:
     """Return the resolved layout name, without an enum class prefix."""
     raw = getattr(kv_cache_config, "kv_cache_layout", None)
     return str(raw or "").split(".")[-1]
 
-
 def is_cuda_blhnc_layout(kv_cache_config: "KVCacheConfig") -> bool:
     return (
         current_platform.is_cuda() and kv_cache_layout_name(kv_cache_config) == "BLHNC"
     )
-
 
 def is_cuda_blnhc_layout(kv_cache_config: "KVCacheConfig") -> bool:
     """CUDA qwen3-flash-next block-first layout. NPU keeps its current path."""
@@ -244,7 +230,6 @@ def is_cuda_blnhc_layout(kv_cache_config: "KVCacheConfig") -> bool:
         current_platform.is_cuda_alike()
         and kv_cache_layout_name(kv_cache_config) == "BLNHC"
     )
-
 
 def is_npu_layer_major_blnhc(kv_cache_config: "KVCacheConfig") -> bool:
     """NPU flash-next whose BLNHC name still stores each layer's blocks contiguously."""
@@ -264,7 +249,6 @@ def is_npu_layer_major_blnhc(kv_cache_config: "KVCacheConfig") -> bool:
         saw_multi_layer = True
     return saw_multi_layer
 
-
 def uses_packed_hla_layout(kv_cache_config: "KVCacheConfig") -> bool:
     """Select per-group packed copies for block-first HLA layouts."""
     return is_cuda_blhnc_layout(kv_cache_config) or (
@@ -272,7 +256,6 @@ def uses_packed_hla_layout(kv_cache_config: "KVCacheConfig") -> bool:
         and kv_cache_layout_name(kv_cache_config) == "BLNHC"
         and not is_npu_layer_major_blnhc(kv_cache_config)
     )
-
 
 def ple_stage_row_map(block_ids: list[int]) -> dict[int, int]:
     """Map each live block id to a dense row in the layerwise PLE stage.
@@ -287,7 +270,6 @@ def ple_stage_row_map(block_ids: list[int]) -> dict[int, int]:
             continue
         rows[block_id] = len(rows)
     return rows
-
 
 def npu_flash_next_store_columns(
     n_slots: int,
@@ -311,7 +293,6 @@ def npu_flash_next_store_columns(
         columns.append(ple_page)
     total = sum(columns)
     return columns, total, total
-
 
 def npu_flash_next_column_owners(
     n_slots: int,
@@ -338,14 +319,12 @@ def npu_flash_next_column_owners(
         owned[ple_gid] = {(n_slots * 2, 0)}
     return owned
 
-
 def _is_embedded_mtp_layer(layout, name: str, num_hidden_layers: int) -> bool:
     """MTP draft modules register as model.layers.<num_hidden_layers>."""
     return (
         num_hidden_layers > 0
         and layout.layer_name_to_id.get(name, -1) >= num_hidden_layers
     )
-
 
 def _layer_ordinal(layer_name: str) -> Optional[int]:
     parts = layer_name.split(".")
@@ -355,7 +334,6 @@ def _layer_ordinal(layer_name: str) -> Optional[int]:
     if index < len(parts) and parts[index].isdigit():
         return int(parts[index])
     return None
-
 
 def blnhc_layer_role(layer_name: str) -> str:
     """Classify one flash-next layer as raw_key, compressed, ple, or plain.
@@ -380,11 +358,9 @@ def blnhc_layer_role(layer_name: str) -> str:
         return "ple"
     return ""
 
-
 # Groups and tensors with these roles are recomputed. They do not take a hash
 # or a store column.
 _BLNHC_UNHASHED_ROLES = ("compressed", "raw_key")
-
 
 def blnhc_group_role(layer_names: list[str]) -> str:
     """Return a role only when every layer in the group has that same role."""
@@ -394,7 +370,6 @@ def blnhc_group_role(layer_names: list[str]) -> str:
     if len(set(roles)) == 1:
         return roles[0]
     return ""
-
 
 def group_state_flags(
     kv_cache_config: "KVCacheConfig", group, role: Optional[str] = None
@@ -420,7 +395,6 @@ def group_state_flags(
     )
     return is_mamba_align, role == "ple"
 
-
 def state_group_ids(kv_cache_config: "KVCacheConfig") -> set[int]:
     """Group ids whose load must stay on the submitting rank."""
     return {
@@ -428,7 +402,6 @@ def state_group_ids(kv_cache_config: "KVCacheConfig") -> set[int]:
         for group_id, group in enumerate(kv_cache_config.kv_cache_groups)
         if any(group_state_flags(kv_cache_config, group))
     }
-
 
 def extend_non_null(
     dst_ucm_block_ids: list[bytes],
@@ -446,14 +419,12 @@ def extend_non_null(
         dst_vllm_block_ids.append(vllm_block_id)
         dst_group_ids.append(group_id)
 
-
 def _normalize_tensor_size_list(tensor_size_list: Any) -> list[int]:
     if isinstance(tensor_size_list, np.ndarray):
         return [int(v) for v in tensor_size_list.reshape(-1).tolist()]
     if isinstance(tensor_size_list, (list, tuple)):
         return [int(v) for v in tensor_size_list]
     return [int(tensor_size_list)]
-
 
 @dataclass
 class GroupInfo:
@@ -486,7 +457,6 @@ class GroupInfo:
             and not self.is_raw_key
         )
 
-
 def _packed_descriptor_ranges(kv_cache_config, layer_to_group, allow_aliases):
     """Yield one entry per persisted copy column, in Store order."""
     for raw in kv_cache_config.kv_cache_tensors:
@@ -504,7 +474,6 @@ def _packed_descriptor_ranges(kv_cache_config, layer_to_group, allow_aliases):
                 "Packed KV descriptor must belong to one device cache group."
             )
         yield raw, names, next(iter(group_ids)), False
-
 
 def packed_hla_store_format(
     kv_cache_config: "KVCacheConfig", allow_aliases: bool = False
@@ -547,7 +516,6 @@ def packed_hla_store_format(
     )
     return tuple(group_order), columns
 
-
 @dataclass
 class SchedulerContext:
     """Scheduler-side context: the local config only sees stage 0, so the
@@ -557,7 +525,6 @@ class SchedulerContext:
     role_by_gid: dict[int, str]
     owner_stages: dict[int, list[int]]
     pp_size: int
-
 
 def _resolve_hash_block_size(kv_cache_config, vllm_config) -> Optional[int]:
     """Hash granularity the engine resolved; 0.30 keeps it off KVCacheConfig."""
@@ -575,7 +542,6 @@ def _resolve_hash_block_size(kv_cache_config, vllm_config) -> Optional[int]:
         logger.warning("Cannot resolve the hash granularity: %s", e)
         return None
     return hash_block_size
-
 
 class KVCacheGroupManager:
     """Group-aware hashing and two-stage lookup for hybrid (HLA) connectors."""
@@ -1221,7 +1187,6 @@ class KVCacheGroupManager:
         self._lookup_pool = None
         if pool is not None:
             pool.shutdown(wait=False)
-
 
 class HybridLinearAttentionLayout(KVCacheLayout):
     """Per-layer physical layout for hybrid full/linear-attention models.
@@ -2357,7 +2322,6 @@ class HybridLinearAttentionLayout(KVCacheLayout):
                         base + block_ids[selected] * column_strides[type_id]
                     )
         return np.ascontiguousarray(addrs)
-
 
 class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
     """Direct (whole-block) connector for hybrid multi-group KV cache layouts.
@@ -3823,20 +3787,11 @@ class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
             )
             config["shard_size"] = shard_size * self.blocks_per_chunk
             config["block_size"] = block_size * self.blocks_per_chunk
-            gc_block_size = config["block_size"]
             if uses_packed_hla_layout(self._kv_cache_config):
                 config["shard_size"], config["block_size"] = _get_store_io_sizes(
                     config["shard_size"], config["block_size"]
                 )
-                gc_block_size = _get_store_gc_block_size(
-                    str(config.get("store_pipeline", "")),
-                    config["tensor_size_list"],
-                    config["shard_size"],
-                    config["block_size"],
-                )
-            self._store_block_size = gc_block_size
-            if not getattr(self, "_is_pp", False):
-                self._publish_block_size(gc_block_size)
+            self._store_block_size = config["block_size"]
             buffer_addrs = kv_cache_layout.base_ptrs.reshape(-1).tolist()
             buffer_sizes = kv_cache_layout.buffer_sizes.reshape(-1).tolist()
             gpu_kv_buffer_set = set()
@@ -3860,19 +3815,6 @@ class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
         elif getattr(self, "_is_pp", False):
             config["block_size"] = block_size_override
             config["store_pipeline"] = "Posix"
-        elif self._gc_owner:
-            bs = _scheduler_read_block_size()
-            if bs is None:
-                config_base = self.block_size * self.element_size * self.head_size
-                bs = (
-                    config_base
-                    * self.num_layers
-                    * (1 if self.is_mla else self.num_head * 2)
-                    * self.blocks_per_chunk
-                )
-                logger.warning(f"Falling back to manual block_size estimate: {bs}")
-            config["block_size"] = bs
-        config["posix_gc_enable"] = self._gc_owner
         logger.info(f"create {name} with config: {config}")
         store = UcmConnectorFactoryV1.create_connector(name, config, module_path)
         if self._role == KVConnectorRole.WORKER and kv_cache_layout is not None:
@@ -4528,7 +4470,6 @@ class UCMHybridLinearAttentionConnector(UCMDirectConnector, SupportsHMA):
         if self.group_manager is not None:
             self.group_manager.shutdown()
 
-
 class UCMHybridLinearAttentionLayerWiseConnector(UCMHybridLinearAttentionConnector):
     """Per-layer loads with checkpoint-window dumps on Ascend.
 
@@ -5163,7 +5104,6 @@ class UCMHybridLinearAttentionLayerWiseConnector(UCMHybridLinearAttentionConnect
         self.is_save = False
         if self.enable_event_sync:
             self.device.destroy_event_handles()
-
 
 class UCMHLALiteConnector(UCMLiteConnector, SupportsHMA):
     """UCM Lite connector for full-attention + linear-attention hybrids.
